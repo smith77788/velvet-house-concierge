@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Lock, Video } from "lucide-react";
+import { Check, Lock, Video } from "lucide-react";
 import { AVAILABILITY_TONE, cityName as cityLabel, languageLabel } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
@@ -161,6 +161,12 @@ export function ProfileCard({
   const city = profileCitySlugs(profile)
     .map((slug) => cityLabel(slug, locale))
     .join(" · ");
+  // Height next to the city: the one parameter guests compare first.
+  const height =
+    profile.heightCm && profile.heightCm >= 140 && profile.heightCm <= 210
+      ? `${profile.heightCm} ${checksCopy(locale).cm}`
+      : "";
+  const place = [city, height].filter(Boolean).join(" · ");
   const eager = priority || index < 2;
   const list = layout === "list";
   const large = layout === "large";
@@ -233,7 +239,7 @@ export function ProfileCard({
                 </span>
               </Heading>
               <p className="mt-1 text-[12.5px] text-white/75 truncate">
-                {city}
+                {place}
                 {langs && <span className="hidden sm:inline"> · {langs}</span>}
               </p>
               <p className="mt-2 text-[12px] text-white/85 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -247,6 +253,16 @@ export function ProfileCard({
                   <span className="inline-flex items-center gap-1 text-brand-2">
                     <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
                     {checksCopy(locale).card}
+                  </span>
+                )}
+                {profile.checks?.photosUnique && (
+                  <span
+                    className="inline-flex items-center gap-1 text-brand-2"
+                    title={checksCopy(locale).photos}
+                  >
+                    <Check className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                    {checksCopy(locale).photosCard}
+                    <span className="sr-only">: {checksCopy(locale).photos}</span>
                   </span>
                 )}
               </p>
@@ -282,7 +298,7 @@ export function ProfileCard({
               </span>
             </Heading>
             <p className={`mt-1 text-[13px] text-ink-muted ${list ? "line-clamp-2" : "truncate"}`}>
-              {city}
+              {place}
               {langs && <span className={list || large ? "" : "hidden sm:inline"}> · {langs}</span>}
             </p>
             {(large || list) && profile.shortIntro && (
@@ -310,6 +326,16 @@ export function ProfileCard({
                 <span className="inline-flex items-center gap-1 text-brand">
                   <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
                   {checksCopy(locale).card}
+                </span>
+              )}
+              {profile.checks?.photosUnique && (
+                <span
+                  className="inline-flex items-center gap-1 text-brand"
+                  title={checksCopy(locale).photos}
+                >
+                  <Check className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                  {checksCopy(locale).photosCard}
+                  <span className="sr-only">: {checksCopy(locale).photos}</span>
                 </span>
               )}
             </p>

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Heart,
@@ -10,7 +10,12 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { filterProfiles, isPlaceholderProfile, swapKeyboardLayout } from "@/lib/profiles";
+import {
+  filterProfiles,
+  isPlaceholderProfile,
+  swapKeyboardLayout,
+  type ProfileRow,
+} from "@/lib/profiles";
 import { sortByPriceGuide } from "@/lib/price-guide";
 import { useCatalog } from "@/lib/useCatalog";
 import { useProgressiveList } from "@/lib/progressive-list";
@@ -64,6 +69,8 @@ const FilterSheet = lazy(loadFilterSheet);
  */
 type CatalogSearch = {
   city?: string;
+  age?: AgeBand;
+  height?: HeightBand;
   q?: string;
   speaks?: string;
   avail?: "available" | "limited" | "unavailable";
@@ -75,12 +82,63 @@ type CatalogSearch = {
 
 const AVAIL_VALUES = ["available", "limited", "unavailable"] as const;
 
+/** Age and height bands: the two parameters guests filter by first. */
+const AGE_BANDS = {
+  "18-22": { min: 18, max: 22 },
+  "23-27": { min: 23, max: 27 },
+  "28+": { min: 28, max: 99 },
+} as const;
+const HEIGHT_BANDS = {
+  "-165": { min: 0, max: 164 },
+  "165-171": { min: 165, max: 171 },
+  "172+": { min: 172, max: 250 },
+} as const;
+type AgeBand = keyof typeof AGE_BANDS;
+type HeightBand = keyof typeof HEIGHT_BANDS;
+
+const PARAM_COPY = {
+  ru: {
+    age: "Возраст",
+    anyAge: "Любой возраст",
+    height: "Рост",
+    anyHeight: "Любой рост",
+    cm: "см",
+    upTo: "до",
+  },
+  en: {
+    age: "Age",
+    anyAge: "Any age",
+    height: "Height",
+    anyHeight: "Any height",
+    cm: "cm",
+    upTo: "under",
+  },
+  ar: {
+    age: "العمر",
+    anyAge: "أي عمر",
+    height: "الطول",
+    anyHeight: "أي طول",
+    cm: "سم",
+    upTo: "أقل من",
+  },
+} as const;
+
+function heightBandLabel(band: HeightBand, locale: string) {
+  const c = PARAM_COPY[locale as keyof typeof PARAM_COPY] ?? PARAM_COPY.en;
+  if (band === "-165") return `${c.upTo} 165 ${c.cm}`;
+  return `${band.replace("-", "–")} ${c.cm}`;
+}
+
 function parseCatalogSearch(search: Record<string, unknown>): CatalogSearch {
   const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   const flag = (v: unknown) => v === true || v === "1" || v === 1 || v === "true";
   const out: CatalogSearch = {};
   const city = str(search.city);
   if (city && getCity(city)) out.city = city;
+  const age = str(search.age);
+  if (age in AGE_BANDS) out.age = age as AgeBand;
+  const height = str(search.height);
+  if (height in HEIGHT_BANDS) out.height = height as HeightBand;
   const q = str(search.q).slice(0, 80);
   if (q.trim()) out.q = q;
   const speaks = str(search.speaks);
@@ -181,6 +239,11 @@ function ProfilesPage() {
   const language = searchParams.speaks ?? "all";
   const availability = searchParams.avail ?? "all";
   const travel = !!searchParams.travel;
+  const ageBand = searchParams.age ?? "all";
+  const heightBand = searchParams.height ?? "all";
+  const ageRange = ageBand === "all" ? undefined : AGE_BANDS[ageBand];
+  const heightRange = heightBand === "all" ? undefined : HEIGHT_BANDS[heightBand];
+  const paramCopy = PARAM_COPY[locale as keyof typeof PARAM_COPY] ?? PARAM_COPY.en;
   // "Free on a date": hides profiles already booked that day (from their calendars).
   // A past day (an old link or a remembered filter) means no date filter at all,
   // rather than a chip that filters nothing.
@@ -206,6 +269,8 @@ function ProfilesPage() {
   const setSearch = (v: string) => setSearchText(v);
   const setLanguage = (v: string) => patchSearch({ speaks: v });
   const setAvailability = (v: string) => patchSearch({ avail: v });
+  const setAgeBand = (v: string) => patchSearch({ age: v === "all" ? undefined : v });
+  const setHeightBand = (v: string) => patchSearch({ height: v === "all" ? undefined : v });
   const setTravel = (v: boolean | ((cur: boolean) => boolean)) =>
     patchSearch({ travel: (typeof v === "function" ? v(travel) : v) || undefined });
   const setFreeOn = (v: string) => patchSearch({ date: v });
@@ -321,11 +386,11 @@ function ProfilesPage() {
   // as typed but finds profiles retyped, the catalogue shows those and says so.
   const layoutFix = useMemo(() => {
     if (towerActive || !search.trim()) return null;
-    const opts = { city, language, availability, travel };
+    const opts = { city, language, availability, travel, age: ageRange, height: heightRange };
     if (filterProfiles(all, { ...opts, search }).length > 0) return null;
     const alt = swapKeyboardLayout(search);
     return alt && filterProfiles(all, { ...opts, search: alt }).length > 0 ? alt : null;
-  }, [all, search, city, language, availability, travel, towerActive]);
+  }, [all, search, city, language, availability, travel, towerActive, ageRange, heightRange]);
   const ranked = useMemo(() => {
     const tower = towerActive;
     let list = filterProfiles(all, {
@@ -334,7 +399,8 @@ function ProfilesPage() {
       citySlugs: city === "all" ? tower?.filters.citySlugs : undefined,
       language,
       languages: language === "all" ? tower?.filters.languages : undefined,
-      age: tower?.filters.age,
+      age: ageRange ?? tower?.filters.age,
+      height: heightRange,
       availability,
       travel,
     });
@@ -343,11 +409,17 @@ function ProfilesPage() {
       list = list.filter((p) => p.availability !== "unavailable" && !busy.has(p.id));
     }
     const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
-    if (priceSort)
-      return sortByPriceGuide(visible).map((profile) => ({ profile, explanation: undefined }));
-    if (!canRecommend || sortMode !== "recommended")
-      return visible.map((profile) => ({ profile, explanation: undefined }));
-    return rankProfiles(visible, recommendationContext);
+    // Whoever cannot be booked goes to the end in every order: a guest
+    // should not scroll past «Недоступна» to find someone free tonight.
+    const bookableFirst = <T,>(items: T[], of: (item: T) => ProfileRow) => [
+      ...items.filter((item) => of(item).availability !== "unavailable"),
+      ...items.filter((item) => of(item).availability === "unavailable"),
+    ];
+    const plain = (rows: ProfileRow[]) =>
+      bookableFirst(rows, (p) => p).map((profile) => ({ profile, explanation: undefined }));
+    if (priceSort) return plain(sortByPriceGuide(visible));
+    if (!canRecommend || sortMode !== "recommended") return plain(visible);
+    return bookableFirst(rankProfiles(visible, recommendationContext), (item) => item.profile);
   }, [
     all,
     search,
@@ -365,6 +437,8 @@ function ProfilesPage() {
     priceSort,
     towerActive,
     layoutFix,
+    ageRange,
+    heightRange,
   ]);
   const profiles = ranked.map((item) => item.profile);
   const shown = useProgressiveList(
@@ -416,6 +490,29 @@ function ProfilesPage() {
     { value: "unavailable", label: t("avail.unavailable") },
   ];
 
+  const ageOptions: Option[] = [
+    { value: "all", label: paramCopy.anyAge },
+    ...offered(
+      Object.keys(AGE_BANDS) as AgeBand[],
+      (band) => all.some((p) => p.age >= AGE_BANDS[band].min && p.age <= AGE_BANDS[band].max),
+      ageBand,
+    ).map((band) => ({ value: band, label: band.replace("-", "–") })),
+  ];
+  const heightOptions: Option[] = [
+    { value: "all", label: paramCopy.anyHeight },
+    ...offered(
+      Object.keys(HEIGHT_BANDS) as HeightBand[],
+      (band) =>
+        all.some(
+          (p) =>
+            !!p.heightCm &&
+            p.heightCm >= HEIGHT_BANDS[band].min &&
+            p.heightCm <= HEIGHT_BANDS[band].max,
+        ),
+      heightBand,
+    ).map((band) => ({ value: band, label: heightBandLabel(band, locale) })),
+  ];
+
   // Active filter chips (search is visible in its own field, so not repeated).
   const chips: { key: string; label: string; clear: () => void }[] = [];
   if (city !== "all")
@@ -431,6 +528,18 @@ function ProfilesPage() {
       key: "avail",
       label: t(`avail.${availability as "available" | "limited" | "unavailable"}` as const),
       clear: () => setAvailability("all"),
+    });
+  if (ageBand !== "all")
+    chips.push({
+      key: "age",
+      label: `${paramCopy.age} ${ageBand.replace("-", "–")}`,
+      clear: () => setAgeBand("all"),
+    });
+  if (heightBand !== "all")
+    chips.push({
+      key: "height",
+      label: `${paramCopy.height} ${heightBandLabel(heightBand, locale)}`,
+      clear: () => setHeightBand("all"),
     });
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
@@ -457,17 +566,30 @@ function ProfilesPage() {
       availability: string;
       travel: boolean;
       freeOn: string;
+      age?: { min: number; max: number };
+      height?: { min: number; max: number };
     }) =>
       filterProfiles(all, o).filter(
         (p) => !o.freeOn || (p.availability !== "unavailable" && !busy.has(p.id)),
       ).length;
-    const now = { search: layoutFix ?? search, city, language, availability, travel, freeOn };
+    const now = {
+      search: layoutFix ?? search,
+      city,
+      language,
+      availability,
+      travel,
+      freeOn,
+      age: ageRange as { min: number; max: number } | undefined,
+      height: heightRange as { min: number; max: number } | undefined,
+    };
     const without: Record<string, Partial<typeof now>> = {
       city: { city: "all" },
       lang: { language: "all" },
       avail: { availability: "all" },
       travel: { travel: false },
       date: { freeOn: "" },
+      age: { age: undefined },
+      height: { height: undefined },
     };
     for (const c of chips) {
       if (!without[c.key]) continue;
@@ -495,16 +617,9 @@ function ProfilesPage() {
     <>
       {/* On a phone the profiles start right under a short header: the
           eyebrow and lede only on wider screens. */}
-      <section className="container-page pt-4 md:pt-16 pb-4 md:pb-12">
+      <section className="container-page pt-4 md:pt-16 pb-3 md:pb-10">
         <SectionTitle as="h1" size="xl" title={t("catalog.title")} rule={false} />
         <p className="max-md:hidden mt-6 lede max-w-[38rem]">{t("catalog.lede")}</p>
-        {/* Phones: a one-line club strip, so the first profiles fit the first screen. */}
-        <div className="max-md:hidden">
-          <PremiumAccessPromo />
-        </div>
-        <div className="md:hidden mt-3">
-          <PremiumAccessPromo compact />
-        </div>
       </section>
 
       {/* Toolbar — sticky under the top bar */}
@@ -552,6 +667,22 @@ function ProfilesPage() {
                 label={t("catalog.status")}
                 options={availabilityOptions}
               />
+              {ageOptions.length > 2 && (
+                <InlineSelect
+                  value={ageBand}
+                  onChange={setAgeBand}
+                  label={paramCopy.age}
+                  options={ageOptions}
+                />
+              )}
+              {heightOptions.length > 2 && (
+                <InlineSelect
+                  value={heightBand}
+                  onChange={setHeightBand}
+                  label={paramCopy.height}
+                  options={heightOptions}
+                />
+              )}
               <button
                 type="button"
                 aria-pressed={travel}
@@ -714,6 +845,28 @@ function ProfilesPage() {
               ))}
             </ul>
           )}
+          {hasPrices && (
+            <button
+              type="button"
+              aria-pressed={priceSort}
+              onClick={() => {
+                haptic.select();
+                setPriceSort((v) => !v);
+              }}
+              className="chip [--chip-h:2.25rem]"
+            >
+              {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
+            </button>
+          )}
+          {canSaveSearch && (
+            <button
+              type="button"
+              className="chip [--chip-h:2.25rem]"
+              onClick={() => saveSearch(currentSearch, saveLabel)}
+            >
+              {locale === "ru" ? "Сохранить поиск" : locale === "ar" ? "حفظ البحث" : "Save search"}
+            </button>
+          )}
           <ViewSwitch value={view} onChange={setView} />
           {hasAnyCriteria && (
             <button
@@ -726,8 +879,7 @@ function ProfilesPage() {
           )}
         </div>
 
-        {(hasPrices || canRecommend) && (
-          // Price order and the sort mode share one row: the profiles start higher.
+        {canRecommend && (
           <div
             className="mb-4 md:mb-6 flex flex-wrap items-center gap-2"
             role="group"
@@ -762,19 +914,6 @@ function ProfilesPage() {
                 </button>
               </>
             )}
-            {hasPrices && (
-              <button
-                type="button"
-                aria-pressed={priceSort}
-                onClick={() => {
-                  haptic.select();
-                  setPriceSort((v) => !v);
-                }}
-                className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
-              >
-                {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
-              </button>
-            )}
           </div>
         )}
         {canRecommend && sortMode === "recommended" && (
@@ -783,9 +922,9 @@ function ProfilesPage() {
           </p>
         )}
 
-        {(canSaveSearch || savedSearches.length > 0) && (
+        {savedSearches.length > 0 && (
           <div
-            className="mb-8 flex flex-wrap items-center gap-2"
+            className="mb-5 flex flex-wrap items-center gap-2"
             role="group"
             aria-label={t("catalog.savedSearches")}
           >
@@ -811,19 +950,6 @@ function ProfilesPage() {
                 </button>
               </span>
             ))}
-            {canSaveSearch && (
-              <button
-                type="button"
-                className="chip [--chip-h:2.25rem]"
-                onClick={() => saveSearch(currentSearch, saveLabel)}
-              >
-                {locale === "ru"
-                  ? "Сохранить поиск"
-                  : locale === "ar"
-                    ? "حفظ البحث"
-                    : "Save search"}
-              </button>
-            )}
           </div>
         )}
 
@@ -973,16 +1099,29 @@ function ProfilesPage() {
         ) : (
           <div className={VIEW_GRID[view]}>
             {profiles.slice(0, shown.count).map((p, i) => (
-              <ProfileCard
-                key={p.id}
-                profile={p}
-                index={i}
-                headingLevel="h2"
-                layout={view}
-                sizes={VIEW_SIZES[view]}
-                recommendationReason={recommendationExplanations.get(p.id)}
-                date={freeOn || undefined}
-              />
+              <Fragment key={p.id}>
+                <ProfileCard
+                  profile={p}
+                  index={i}
+                  headingLevel="h2"
+                  layout={view}
+                  sizes={VIEW_SIZES[view]}
+                  recommendationReason={recommendationExplanations.get(p.id)}
+                  date={freeOn || undefined}
+                />
+                {/* The club offer comes after the guest has seen real profiles,
+                    not before them: first proof, then the paid step. */}
+                {i === Math.min(CLUB_PROMO_AFTER, profiles.length) - 1 && (
+                  <div className="col-span-full">
+                    <div className="md:hidden">
+                      <PremiumAccessPromo compact />
+                    </div>
+                    <div className="max-md:hidden">
+                      <PremiumAccessPromo />
+                    </div>
+                  </div>
+                )}
+              </Fragment>
             ))}
           </div>
         )}
@@ -1059,6 +1198,22 @@ function ProfilesPage() {
               onChange={setAvailability}
               options={availabilityOptions}
             />
+            {ageOptions.length > 2 && (
+              <ChipGroup
+                label={paramCopy.age}
+                value={ageBand}
+                onChange={setAgeBand}
+                options={ageOptions}
+              />
+            )}
+            {heightOptions.length > 2 && (
+              <ChipGroup
+                label={paramCopy.height}
+                value={heightBand}
+                onChange={setHeightBand}
+                options={heightOptions}
+              />
+            )}
             <DateFilter value={freeOn} onChange={setFreeOn} min={today} wide />
             <label className="flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line cursor-pointer">
               <span className="text-[0.9375rem] text-ink">{t("common.travels")}</span>
@@ -1256,6 +1411,9 @@ const VIEWS: {
   { id: "large", icon: RectangleVertical, label: "catalog.view.large" },
   { id: "list", icon: List, label: "catalog.view.list" },
 ];
+/** How many profiles a guest sees before the club offer. */
+const CLUB_PROMO_AFTER = 6;
+
 const VIEW_GRID: Record<CardLayout, string> = {
   grid: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8",
   large: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-12 md:gap-y-16",
