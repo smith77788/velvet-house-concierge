@@ -6,6 +6,7 @@ import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { VerifyShield } from "@/components/site/VerifyShield";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { ReviewsTrustStrip } from "@/components/site/ReviewsTrustStrip";
 import { GiftPanel } from "@/components/site/GiftPanel";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
@@ -1004,6 +1005,8 @@ function PremiumPage() {
             {askState === "sent" && <p className="text-ink">{t("premium.ask.sent")}</p>}
             {askState === "error" && <p className="text-ink-2">{t("premium.ask.error")}</p>}
           </div>
+
+          <ReviewsTrustStrip className="mt-10 max-w-3xl" />
 
           <p className="mt-10 max-w-2xl text-[12px] leading-relaxed text-ink-muted">
             {t("premium.terms")}

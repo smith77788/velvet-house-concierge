@@ -16,7 +16,7 @@ import {
   notifyModerators,
   saveRating,
   saveReviewText,
-  signature,
+  ANONYMOUS_AUTHOR,
   type ReviewStatus,
 } from "./reviews";
 
@@ -134,7 +134,8 @@ export async function leaveReview(
   let review = await saveRating(
     lead,
     rating,
-    signature(user.first_name, user.last_name, lead.locale),
+    // Anonymous on purpose: the guest's Telegram name is never stored.
+    ANONYMOUS_AUTHOR,
   );
   if (text.trim()) review = (await saveReviewText(review.id, text)) ?? review;
   // The bot does not invite to rate a request already rated here.

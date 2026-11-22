@@ -461,7 +461,12 @@ export const ar: Partial<Record<DictKey, string>> = {
   "contact.channel": "قناتنا",
   "reviews.title": "آراء الضيوف",
   "reviews.average": "متوسط التقييم",
-  "reviews.note": "لا يترك الآراء إلا الضيوف الذين نفّذنا طلبهم، ويراجع المدير كل رأي قبل نشره.",
+  "reviews.note":
+    "لا يترك الآراء إلا الضيوف الذين نفّذنا طلبهم. كل رأي مجهول الهوية ويراجعه المدير: بلا أسماء أو بيانات تواصل أو تفاصيل تكشف الهوية.",
+  "reviews.guest": "ضيف موثّق",
+  "reviews.service": "آراء حول الخدمة",
+  "reviews.strip.title": "ماذا يقول الضيوف",
+  "reviews.strip.note": "فقط بعد تنفيذ الطلب · دون اسم · بمراجعة المدير",
   "premium.access": "وصولك",
   "premium.until": "حتى",
   "premium.forever": "للأبد",

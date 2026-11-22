@@ -336,7 +336,11 @@ export const en: Partial<Record<DictKey, string>> = {
   "reviews.title": "Guest reviews",
   "reviews.average": "Average rating",
   "reviews.note":
-    "Only guests whose request we fulfilled can leave a review. Every review is checked by a manager.",
+    "Only guests whose request we fulfilled can leave a review. Every review is anonymous and checked by a manager: no names, contacts or identifying details.",
+  "reviews.guest": "Verified guest",
+  "reviews.service": "Reviews of the service",
+  "reviews.strip.title": "What guests say",
+  "reviews.strip.note": "Only after a fulfilled request · anonymous · checked by a manager",
   "contact.channel": "Our channel",
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",
