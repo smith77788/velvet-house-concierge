@@ -96,13 +96,17 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers no guest-pass card any more, but always a recommendation with the ref link", async () => {
+  it("offers no guest-pass card any more, but always a recommendation whose catalogue button opens the Mini App with the sharer's referral", async () => {
     const res = await inline(7100);
     expect(res.some((r) => r.id === "pass")).toBe(false);
     const rec = res.find((r) => r.id === "rec:1");
     expect(rec).toBeTruthy();
     const urls = rec!.reply_markup!.inline_keyboard.flat().map((b) => b.url ?? "");
-    expect(urls.some((u) => /start=ref_/.test(u))).toBe(true);
+    // The catalogue button opens the catalogue Mini App directly (?startapp=
+    // profiles_<ref>), not the bot's home screen (?start=ref_<ref>), and still
+    // carries the referral so the sharer is credited on open.
+    expect(urls.some((u) => /\?startapp=profiles_[a-z2-9]{8}$/.test(u))).toBe(true);
+    expect(urls.every((u) => !/\?start=ref_/.test(u))).toBe(true);
   });
 
   it("includes the topic menu cards", async () => {

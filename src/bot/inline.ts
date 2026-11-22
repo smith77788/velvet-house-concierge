@@ -3,7 +3,7 @@ import type { InlineQueryResult } from "grammy/types";
 import { createHash } from "node:crypto";
 import { dbAvailable, sql } from "@/server/db";
 import { vanishTimerOf } from "@/server/vanish";
-import { ensureMember, loyaltyState, refLink } from "@/server/loyalty";
+import { ensureMember, loyaltyState } from "@/server/loyalty";
 import { giftLink, listOpenGifts } from "@/server/gifts";
 import { guestLocale } from "@/server/inquiry";
 import { CITIES, cityName } from "@/lib/cities";
@@ -733,6 +733,11 @@ const deep = (bot: string, param: string) => `https://t.me/${bot}?start=${param}
 // message may not carry a web_app button, so a Mini App screen is reached this
 // way; the app reads start_param and routes to the screen (see __root.tsx).
 const startApp = (bot: string, param: string) => `https://t.me/${bot}?startapp=${param}`;
+// The catalogue button opens the Mini App catalogue directly (not the bot's
+// home screen, which was the dead end) while still carrying the sharer's
+// referral in the start_param — the app credits it on open (see meTrack in
+// src/lib/me.server.ts), just as the bot's /start once did.
+const appCat = (bot: string, ref: string) => startApp(bot, `profiles_${ref}`);
 
 /** A JPEG Telegram can fetch for a profile's inline card, or null (no usable cover). */
 export function sharePhoto(c: BrowseCard, app: string): { photo: string; thumb: string } | null {
@@ -941,7 +946,7 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
         new InlineKeyboard()
           .switchInlineCurrent(q.browse, d.word)
           .row()
-          .url(IT[x.lang].catalogue, refLink(x.bot, x.ref)),
+          .url(IT[x.lang].catalogue, appCat(x.bot, x.ref)),
         img,
       );
     });
@@ -965,10 +970,15 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
       for (const b of row) {
+        // Every button opens its target directly inside Telegram: an app
+        // section via ?startapp= (the catalogue carries the sharer's referral,
+        // credited on open), a bot flow (evening, gift) via ?start=. Earlier
+        // «Смотреть анкеты» used ?start=ref_<code>, which dropped the guest onto
+        // the bot's home screen instead of the catalogue — a dead end.
         const href =
           "app" in b
             ? b.app === "profiles"
-              ? refLink(x.bot, x.ref)
+              ? appCat(x.bot, x.ref)
               : startApp(x.bot, b.app)
             : deep(x.bot, b.start);
         kb.url(b.text, href);
@@ -999,7 +1009,7 @@ function recResults(x: Ctx, shot: () => Img): InlineQueryResult[] {
       r.desc,
       r.card,
       new InlineKeyboard()
-        .url(t.catalogue, refLink(x.bot, x.ref))
+        .url(t.catalogue, appCat(x.bot, x.ref))
         .row()
         .url(t.browse, deep(x.bot, `rb_${x.ref}_all`))
         .url(t.premiumBtn, deep(x.bot, "premium")),
@@ -1147,7 +1157,7 @@ async function topicResults(
           t.statusTitle(st.levelName),
           t.statusDesc,
           t.statusCard(esc(st.levelName)),
-          new InlineKeyboard().url(t.statusBtn, refLink(x.bot, x.ref)),
+          new InlineKeyboard().url(t.statusBtn, appCat(x.bot, x.ref)),
           img,
           thumb,
         ),
@@ -1338,7 +1348,7 @@ export async function buildInlineResults(opts: {
           IT[lang].nothingTitle,
           IT[lang].nothingDesc,
           IT[lang].rec[0].card,
-          new InlineKeyboard().url(IT[lang].catalogue, refLink(bot, x.ref)),
+          new InlineKeyboard().url(IT[lang].catalogue, appCat(bot, x.ref)),
           nextShot(),
           thumb,
         ),

@@ -21,6 +21,14 @@ import { llmAvailable } from "@/server/llm";
 import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
 import {
+  CHOICE_FOR_MANAGER,
+  CHOICE_RE,
+  choiceText,
+  moveChoices,
+  openRequestOf,
+  replyKeyboardFor,
+} from "./client-choices";
+import {
   DEFAULT_TEMPLATES,
   parseTemplates,
   TEMPLATES_KEY,
@@ -488,6 +496,13 @@ function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boole
   return kb;
 }
 
+/** The guest's one-tap answers (not a link button) are on this keyboard. */
+function isChoices(kb: InlineKeyboard | undefined): boolean {
+  return !!kb?.inline_keyboard
+    .flat()
+    .some((b: any) => String(b.callback_data ?? "").startsWith("cc:"));
+}
+
 /** "@login" or the first name: how other managers see who answered. */
 function managerLabel(from: { username?: string; first_name?: string }): string {
   return from.username ? `@${from.username}` : from.first_name || "менеджер";
@@ -651,15 +666,22 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const info = describeMessage(ctx.message);
     let ok = true;
     let sentId: number | null = null;
+    const guestChat = Number(client.tg_user_id);
+    const markup = await replyKeyboardFor(
+      client.id,
+      await storedGuestLang(guestChat),
+      managerLinkKeyboard(ctx.message, opts.webAppUrl),
+    );
     try {
       const sent = await withTimeout<any>(
-        ctx.api.copyMessage(Number(client.tg_user_id), ctx.chat.id, ctx.message.message_id, {
-          reply_markup: managerLinkKeyboard(ctx.message, opts.webAppUrl),
+        ctx.api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
+          reply_markup: markup,
         }),
         TELEGRAM_CALL_TIMEOUT_MS,
         "manager reply",
       );
       sentId = sent.message_id;
+      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       ok = false;
       console.warn("[relay] reply to client failed:", (e as Error).message);
@@ -856,6 +878,56 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       console.error("[relay] guest work failed:", error);
       editProgress(ctx, progress, trouble.slow);
     });
+  });
+
+  // The guest's one-tap answer under a manager's reply (src/bot/client-choices.ts).
+  bot.callbackQuery(CHOICE_RE, async (ctx: any) => {
+    const [, choice, clientId] = ctx.match as [string, "ok" | "date" | "ask", string];
+    const lang = botLocale(ctx.from?.language_code);
+    const brief = await clientBrief(clientId).catch(() => null);
+    if (!brief || Number(brief.tg_user_id) !== ctx.from?.id)
+      return ctx.answerCallbackQuery({ text: choiceText(lang, "notYours") });
+    await ctx.answerCallbackQuery();
+    await ctx
+      .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
+      .catch(() => undefined);
+    void moveChoices(ctx.api, ctx.chat.id, null, false);
+    if (choice !== "ok") {
+      // The guest's typed answer reaches the managers like any message.
+      await ctx.reply(choiceText(lang, choice === "date" ? "datePrompt" : "askPrompt"), {
+        reply_markup: {
+          force_reply: true,
+          input_field_placeholder: choiceText(
+            lang,
+            choice === "date" ? "datePlaceholder" : "askPlaceholder",
+          ),
+        },
+      });
+      return;
+    }
+    const request = await openRequestOf(clientId);
+    const text = CHOICE_FOR_MANAGER.ok + (request?.about ? ` (${request.about})` : "");
+    await storeMessage({ clientId, direction: "in", text, media: null, fileId: null }).catch((e) =>
+      console.error("[relay] storing guest choice failed:", e),
+    );
+    const name = brief.display_name || ctx.from.first_name || "гость";
+    const card =
+      `💬 <b>${esc(name)}</b>` +
+      (ctx.from.username ? ` @${esc(ctx.from.username)}` : "") +
+      ` · <code>${ctx.from.id}</code>\n\n<b>${esc(text)}</b>\n` +
+      "<i>Клиент нажал кнопку под вашим ответом. Подтвердите детали.</i>";
+    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief.direct_allowed_at);
+    for (const adminId of adminIdsWith("leads")) {
+      enqueueDelivery(`guest choice ${adminId}`, async () => {
+        const sent = await withTimeout<any>(
+          ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
+          TELEGRAM_CALL_TIMEOUT_MS,
+          "guest choice",
+        );
+        await rememberRelay(adminId, sent.message_id, clientId);
+      });
+    }
+    await ctx.reply(choiceText(lang, "okSent"));
   });
 
   // The guest corrected a message the concierge already has (a time, a date,
@@ -1056,15 +1128,20 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
     const who = managerLabel(ctx.from);
     let sentId: number | null = null;
+    const guestChat = Number(c.tg_user_id);
+    const markup = await replyKeyboardFor(
+      clientId,
+      await storedGuestLang(guestChat),
+      managerLinkKeyboard({ text }, opts.webAppUrl),
+    );
     try {
       const sent = await withTimeout<any>(
-        ctx.api.sendMessage(Number(c.tg_user_id), text, {
-          reply_markup: managerLinkKeyboard({ text }, opts.webAppUrl),
-        }),
+        ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
         TELEGRAM_CALL_TIMEOUT_MS,
         "ai suggestion send",
       );
       sentId = sent.message_id;
+      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       console.warn("[relay] ai suggestion send failed:", (e as Error).message);
     }
@@ -1200,15 +1277,20 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
     const who = managerLabel(ctx.from);
     let sentId: number | null = null;
+    const guestChat = Number(c.tg_user_id);
+    const markup = await replyKeyboardFor(
+      clientId,
+      await storedGuestLang(guestChat),
+      managerLinkKeyboard({ text }, opts.webAppUrl),
+    );
     try {
       const sent = await withTimeout<any>(
-        ctx.api.sendMessage(Number(c.tg_user_id), text, {
-          reply_markup: managerLinkKeyboard({ text }, opts.webAppUrl),
-        }),
+        ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
         TELEGRAM_CALL_TIMEOUT_MS,
         "quick reply",
       );
       sentId = sent.message_id;
+      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       console.warn("[relay] quick reply failed:", (e as Error).message);
     }
