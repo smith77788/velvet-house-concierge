@@ -129,6 +129,9 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect((await inline(7100, "#premium")).map((r) => r.id)).toEqual(["premium"]);
     expect((await inline(7100, "#gift:buy")).map((r) => r.id)).toEqual(["gift:buy"]);
     expect((await inline(7100, "#qf:free")).map((r) => r.id)).toEqual(["qf:free"]);
+    // A city's collection, as the catalogue's «Отправить подборку» sends it.
+    expect((await inline(7100, "#city:moscow")).map((r) => r.id)).toEqual(["city:moscow"]);
+    expect(await inline(7100, "#city:atlantis")).toEqual([]);
     const [p] = await sql()<{ id: string }[]>`SELECT id FROM profiles LIMIT 1`;
     expect((await inline(7100, `#p:${p.id}`)).map((r) => r.id)).toEqual([`p:${p.id}`]);
     expect(await inline(7100, "#poster:nope")).toEqual([]);

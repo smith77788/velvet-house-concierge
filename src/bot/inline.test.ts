@@ -296,3 +296,24 @@ describe("visual catalogue (Mini App /send)", () => {
     expect(pickedId("# drop table")).toBeNull();
   });
 });
+
+describe("catalogue collections", () => {
+  it("offers only collections the bot can answer", async () => {
+    const { SHARE_SLICES } = await import("@/lib/share-menu");
+    // The bot's filterCards ids: free, fresh, top, travel.
+    for (const s of SHARE_SLICES)
+      expect(["qf:free", "qf:fresh", "qf:top", "qf:travel"]).toContain(s.id);
+    const free = SHARE_SLICES.find((s) => s.id === "qf:free")!;
+    expect(
+      free.match({
+        availability: "available",
+        top: false,
+        featured: false,
+        travelAvailable: false,
+      }),
+    ).toBe(true);
+    expect(
+      free.match({ availability: "limited", top: false, featured: false, travelAvailable: false }),
+    ).toBe(false);
+  });
+});

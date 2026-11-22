@@ -1365,7 +1365,21 @@ export async function buildInlineResults(opts: {
     else if (picked.startsWith("p:"))
       pool = profiles(deck.filter((c) => `p:${c.profile.id}` === picked));
     else if (picked.startsWith("qf:")) pool = filterCards(x, deck, nextShot);
-    else {
+    else if (picked.startsWith("city:")) {
+      // One city's collection, wearing that city's best cover.
+      const slug = picked.slice(5);
+      const found = pickProfiles(deck, parseQuery(slug)).filter((c) => !!slug);
+      const cover = found
+        .map((c) => sharePhoto(c, app))
+        .find((p): p is NonNullable<typeof p> => !!p);
+      const img: Img = cover
+        ? { photo: cover.photo, thumb: cover.thumb, w: 960, h: 1200 }
+        : nextShot();
+      pool =
+        found.length && cityOf(slug) === slug
+          ? [cityAllResult(x, slug, found.length, img, thumb)]
+          : [];
+    } else {
       pool = [];
       for (const topic of menuTopics)
         pool.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));

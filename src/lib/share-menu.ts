@@ -83,13 +83,44 @@ export const SHARE_SECTIONS: ReadonlyArray<{
   },
 ];
 
-/** Quick profile collections (inline ids qf:*). */
-export const SHARE_SLICES: ReadonlyArray<{ id: string; title: string }> = [
-  { id: "cities", title: "🏙 По городам" },
-  { id: "qf:free", title: "🟢 Свободны сегодня" },
-  { id: "qf:fresh", title: "🆕 Новенькие" },
-  { id: "qf:travel", title: "✈️ Готовы к поездке" },
+/**
+ * Quick profile collections (inline ids qf:*), each sent as one card with a
+ * cover photo. `match` mirrors the bot's filterCards; the bot only answers a
+ * collection with at least two profiles, so the app shows it from two up.
+ */
+export const SHARE_SLICES: ReadonlyArray<{
+  id: string;
+  title: string;
+  note: string;
+  match: (p: {
+    availability: string;
+    top: boolean;
+    featured: boolean;
+    travelAvailable: boolean;
+  }) => boolean;
+}> = [
+  {
+    id: "qf:free",
+    title: "Свободны сегодня",
+    note: "Кто может встретиться уже сегодня",
+    match: (p) => p.availability === "available",
+  },
+  {
+    id: "qf:top",
+    title: "Топ недели",
+    note: "Самые востребованные анкеты",
+    match: (p) => p.top || p.featured,
+  },
+  {
+    id: "qf:travel",
+    title: "Готовы к поездке",
+    note: "Сопровождение в путешествии",
+    match: (p) => p.travelAvailable,
+  },
 ];
+
+/** Fewest profiles a collection needs before it can be sent. */
+export const SLICE_MIN = 2;
 
 export type ShareCategory = "profiles" | "posts" | "menu";
 

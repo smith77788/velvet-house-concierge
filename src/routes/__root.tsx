@@ -513,7 +513,9 @@ function RootComponent() {
             <AppShell
               className="app-root-shell"
               direction={direction}
-              topBar={<TopBar />}
+              // The catalogue opened over a chat from inline mode is its own
+              // app screen: no site header above it.
+              topBar={pathname === "/send" ? undefined : <TopBar />}
               bottomBar={bottomBar}
             >
               <RouteTransition pathname={pathname}>
