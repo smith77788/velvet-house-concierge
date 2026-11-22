@@ -23,6 +23,7 @@ import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as SendRouteImport } from './routes/send'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -108,6 +109,11 @@ const PrivilegesRoute = PrivilegesRouteImport.update({
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SendRoute = SendRouteImport.update({
+  id: '/send',
+  path: '/send',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServicesRoute = ServicesRouteImport.update({
@@ -206,6 +212,7 @@ export interface FileRoutesByFullPath {
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/services': typeof ServicesRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -238,6 +245,7 @@ export interface FileRoutesByTo {
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/services': typeof ServicesRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -271,6 +279,7 @@ export interface FileRoutesById {
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/send': typeof SendRoute
   '/services': typeof ServicesRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/premium'
     | '/privileges'
     | '/robots.txt'
+    | '/send'
     | '/services'
     | '/shortlist'
     | '/sitemap.xml'
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/premium'
     | '/privileges'
     | '/robots.txt'
+    | '/send'
     | '/services'
     | '/shortlist'
     | '/sitemap.xml'
@@ -369,6 +380,7 @@ export interface FileRouteTypes {
     | '/premium'
     | '/privileges'
     | '/robots.txt'
+    | '/send'
     | '/services'
     | '/shortlist'
     | '/sitemap.xml'
@@ -402,6 +414,7 @@ export interface RootRouteChildren {
   PremiumRoute: typeof PremiumRoute
   PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
+  SendRoute: typeof SendRoute
   ServicesRoute: typeof ServicesRoute
   ShortlistRoute: typeof ShortlistRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -518,6 +531,13 @@ declare module '@tanstack/react-router' {
       path: '/robots.txt'
       fullPath: '/robots.txt'
       preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/send': {
+      id: '/send'
+      path: '/send'
+      fullPath: '/send'
+      preLoaderRoute: typeof SendRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/services': {
@@ -650,6 +670,7 @@ const rootRouteChildren: RootRouteChildren = {
   PremiumRoute: PremiumRoute,
   PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
+  SendRoute: SendRoute,
   ServicesRoute: ServicesRoute,
   ShortlistRoute: ShortlistRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,

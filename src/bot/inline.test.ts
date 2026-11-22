@@ -281,3 +281,18 @@ describe("consoleButtonText", () => {
     expect(consoleButtonText("ru", null, true).startsWith("🫥")).toBe(true);
   });
 });
+
+describe("visual catalogue (Mini App /send)", () => {
+  it("lists only posts that exist and parses «#<id>» picks", async () => {
+    const { SHARE_POSTS, pickedId, pickQuery } = await import("@/lib/share-menu");
+    const { CHANNEL_POSTS } = await import("./channel-posts");
+    const keys = new Set(CHANNEL_POSTS.map((p) => p.key));
+    for (const p of SHARE_POSTS) expect(keys.has(p.key)).toBe(true);
+    expect(pickedId(pickQuery("poster:today"))).toBe("poster:today");
+    expect(pickedId("#p:0f8f3c1e-1111-4222-8333-444455556666")).toBe(
+      "p:0f8f3c1e-1111-4222-8333-444455556666",
+    );
+    expect(pickedId("посты")).toBeNull();
+    expect(pickedId("# drop table")).toBeNull();
+  });
+});

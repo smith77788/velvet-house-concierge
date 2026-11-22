@@ -13,6 +13,7 @@ import { isTopNow } from "@/lib/profile-top";
 import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 import { CHANNEL_POSTS } from "./channel-posts";
+import { pickedId } from "@/lib/share-menu";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
 // the conversation, sends a friend something that sells better than a link.
@@ -1283,6 +1284,9 @@ export function categoryOf(query: string): "profiles" | "posts" | "menu" | null 
 export const CATEGORY_START = "cats";
 export const CATEGORY_PICK = "📂 Выбрать категорию: анкеты · посты · разделы";
 export const CATEGORY_OTHER = "📂 Другая категория";
+/** The inline button that opens the visual catalogue of posts (Mini App /send). */
+export const CATALOGUE_OPEN = "🗂 Открыть каталог: анкеты · посты · разделы";
+export const CATALOGUE_OTHER = "🗂 Каталог — выбрать другое";
 export const CATEGORIES = [
   { title: "💃 Анкеты", word: "анкеты" },
   { title: "📣 Посты для чатов", word: "посты" },
@@ -1290,8 +1294,10 @@ export const CATEGORIES = [
 ] as const;
 
 /** The bot's reply to ?start=cats: the categories, each re-opening the inline field. */
-export function categoryPicker(): { text: string; reply_markup: InlineKeyboard } {
+export function categoryPicker(app = ""): { text: string; reply_markup: InlineKeyboard } {
   const kb = new InlineKeyboard();
+  // The visual catalogue first: categories and posts as pictures, like an app.
+  if (app) kb.webApp(CATALOGUE_OPEN, `${app}/send`).row();
   CATEGORIES.forEach((c, i) => {
     if (i > 0) kb.row();
     kb.switchInline(c.title, c.word);
@@ -1350,6 +1356,27 @@ export async function buildInlineResults(opts: {
     "join",
   ];
 
+  // «#<id>» — one exact post chosen in the visual catalogue (Mini App /send):
+  // the list shows just it, so the last tap sends what was picked.
+  const picked = pickedId(opts.query);
+  if (picked) {
+    let pool: InlineQueryResult[];
+    if (picked.startsWith("poster:")) pool = posterResults(x);
+    else if (picked.startsWith("p:"))
+      pool = profiles(deck.filter((c) => `p:${c.profile.id}` === picked));
+    else if (picked.startsWith("qf:")) pool = filterCards(x, deck, nextShot);
+    else {
+      pool = [];
+      for (const topic of menuTopics)
+        pool.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
+    }
+    return {
+      results: pool.filter((r) => r.id === picked).slice(0, 1),
+      nextOffset: "",
+      pick: "other",
+    };
+  }
+
   // Categories (Russian): the guest picks one from the top of the menu, or types
   // its word. «Посты» are the ready-made pictures to send into any chat; «Разделы»
   // are the service/menu cards; «Анкеты» are the profiles (handled by parseQuery).
@@ -1358,7 +1385,9 @@ export async function buildInlineResults(opts: {
     return { results: posterResults(x).slice(start, start + 50), nextOffset: "", pick: "other" };
   }
   if (cat === "menu") {
-    for (const topic of menuTopics)
+    // «Анкеты по городам» belongs with the profiles, so «Разделы» never opens
+    // on a profiles card.
+    for (const topic of menuTopics.filter((t) => t !== "cities"))
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     return { results: results.slice(0, 50), nextOffset: "", pick: "other" };
   }
@@ -1375,8 +1404,12 @@ export async function buildInlineResults(opts: {
     }
     // Quick slices first («свободны сегодня», «новенькие»…), then the profiles.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
+    const byCity = await topicResults("cities", x, userId, thumb, deck, nextShot);
     return {
-      results: [...filterCards(x, deck, nextShot), ...all.slice(0, HOME_PROFILES)].slice(0, 50),
+      results: [...byCity, ...filterCards(x, deck, nextShot), ...all.slice(0, HOME_PROFILES)].slice(
+        0,
+        50,
+      ),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
       pick: "other",
     };
@@ -1514,10 +1547,15 @@ export function registerInline(
         is_personal: true,
         next_offset: nextOffset,
         button: pick
-          ? {
-              text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
-              start_parameter: CATEGORY_START,
-            }
+          ? app
+            ? {
+                text: pick === "first" ? CATALOGUE_OPEN : CATALOGUE_OTHER,
+                web_app: { url: `${app}/send?from=inline` },
+              }
+            : {
+                text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
+                start_parameter: CATEGORY_START,
+              }
           : app
             ? {
                 text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),
@@ -1531,7 +1569,7 @@ export function registerInline(
   // ?start=cats — the category picker behind the button above inline results.
   bot.command("start", async (ctx, next) => {
     if (String(ctx.match ?? "").trim() !== CATEGORY_START) return next();
-    const p = categoryPicker();
+    const p = categoryPicker(app);
     await ctx
       .reply(p.text, { parse_mode: "HTML", reply_markup: p.reply_markup })
       .catch((e) => console.warn("[inline] category picker failed:", (e as Error).message));
