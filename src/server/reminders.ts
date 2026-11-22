@@ -9,6 +9,7 @@ import {
   notifyClient,
 } from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
+import { outreachBlocked } from "./outreach-guard";
 import { maybeSendCalendarCheck, maybeSendFadingModels, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, isDayKey, todayKey } from "@/lib/calendar";
@@ -356,6 +357,23 @@ export async function runReminders(now = new Date()): Promise<number> {
         if (!(await claim(l.id, "wait"))) continue;
         if (await notifyClient(Number(l.tg_user_id), waitText(l.locale, hours, daytime))) sent++;
       }
+    }
+  }
+
+  // A guest who went quiet after a manager's answer: one short follow-up with
+  // the usual one-tap answers, during guest hours. Without it a quoted request
+  // simply fades away and nobody ever asks the guest where they stand.
+  if (guestHoursNow(now) && (await autoMessageEnabled("silent_notice"))) {
+    const { silentGuests } = await import("./silent-guest");
+    const { silentNudge } = await import("@/bot/silent-guest");
+    const quiet = await silentGuests();
+    for (const g of quiet) {
+      const chat = Number(g.tgUserId);
+      if (!(await wantsStatusUpdates(chat))) continue;
+      if (await outreachBlocked(chat, "requested")) continue;
+      if (!(await claim(g.leadId, "silent"))) continue;
+      const nudge = silentNudge(g);
+      if (await notifyClient(chat, nudge.text, nudge.keyboard)) sent++;
     }
   }
 

@@ -391,11 +391,11 @@ export const en: Partial<Record<DictKey, string>> = {
     "With crypto online or Stars access opens at once; a rouble transfer opens after a manager checks it.",
   "premium.buy": "Pay for access",
   "premium.extend": "Make it permanent",
-  "premium.ask": "Get access via a manager",
+  "premium.ask": "Message a manager",
   "premium.ask.sent": "Request sent. A manager will reply in the bot.",
   "premium.ask.note":
-    "Send a request without paying here: a manager will message you in the bot and open access personally.",
-  "premium.ask.title": "No suitable way to pay?",
+    "A manager will tell you who is in the private catalogue, answer your questions and open access once you pay in the way that suits you. The request commits you to nothing.",
+  "premium.ask.title": "Talk to a manager first",
   "premium.ask.error": "Couldn't send the request. Please try later.",
   "premium.paid": "Payment received. Opening your access, this takes a few seconds.",
   "premium.pending": "Payment is processing. The catalogue will open in a minute.",
@@ -457,6 +457,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.value.private": "Anonymous: models and guests don't see who is viewing",
   "premium.value.instant": "Forever: no subscription, no auto-charges",
   "premium.value.action": "Choose access",
+  "premium.teaser.travel": "Travels",
+  "premium.teaser.video": "Video check",
+  "premium.teaser.photos": "{n} photos",
+  "premium.stats.video": "Video-verified",
+  "premium.stats.photos": "Photos inside",
+  "premium.stats.profiles": "Private profiles",
   "premium.manual.comment":
     "Put only the code {code} in the transfer comment. This helps the manager find your payment faster.",
   "premium.quiet.data":
