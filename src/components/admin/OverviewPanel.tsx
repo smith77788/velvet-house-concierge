@@ -12,6 +12,7 @@ import {
   Type,
 } from "lucide-react";
 import { LaunchPanel } from "@/components/admin/LaunchPanel";
+import { DomainPanel } from "@/components/admin/DomainPanel";
 import { Badge, CARD, Empty } from "@/components/admin/ui";
 import { todayQueue, type Attention, type Tab } from "@/components/admin/admin-shell-model";
 
@@ -180,6 +181,7 @@ export function OverviewPanel({
       </section>
 
       {owner && <LaunchPanel initData={initData} />}
+      {owner && <DomainPanel initData={initData} />}
     </div>
   );
 }

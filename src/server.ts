@@ -29,6 +29,7 @@ import { startMirrorTokenSync } from "./server/mirror-tokens";
 import { startMirrors } from "./bot/mirror-run";
 import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/server-fn-guard";
 import { runsBackgroundWork } from "./server/cluster-ipc";
+import { canonicalRedirect } from "./server/canonical-host";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -291,6 +292,9 @@ export default {
 async function handle(request: Request, env: unknown, ctx: unknown): Promise<Response> {
   try {
     const url = new URL(request.url);
+    // www.<domain> ↔ <domain>: one address for guests and search engines.
+    const toMain = canonicalRedirect(request);
+    if (toMain) return toMain;
     if (url.pathname.startsWith("/uploads/")) {
       return await serveUpload(url.pathname, url.search);
     }
