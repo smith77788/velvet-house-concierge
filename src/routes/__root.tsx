@@ -461,7 +461,10 @@ function RootComponent() {
     // inline cards use these so the Mini App opens inside Telegram, not a browser.
     // Once per launch: the SDK restores the same start_param after an in-app
     // reload, which must not throw the guest back onto that screen.
-    const start = tg()?.initDataUnsafe.start_param;
+    const rawStart = tg()?.initDataUnsafe.start_param;
+    // A post may tag the link with its key after a `__p` marker (counted
+    // server-side on app_open); strip it so routing sees the plain section.
+    const start = typeof rawStart === "string" ? rawStart.split("__p")[0] : rawStart;
     if (typeof start === "string" && start) {
       const key = `vh:start:${start}`;
       let seen = false;

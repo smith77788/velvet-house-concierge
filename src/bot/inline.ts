@@ -14,6 +14,7 @@ import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 import { CHANNEL_POSTS } from "./channel-posts";
 import { postCopy } from "@/lib/channel-post-copy";
+import { withPostMarker } from "@/lib/post-marker";
 import { pickedId } from "@/lib/share-menu";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
@@ -992,11 +993,13 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
         // credited on open), a bot flow (evening, gift) via ?start=. Earlier
         // «Смотреть анкеты» used ?start=ref_<code>, which dropped the guest onto
         // the bot's home screen instead of the catalogue — a dead end.
+        // App buttons also carry this post's key (a stripped-off marker) so an
+        // open can be attributed to the post that drove it (post-reach stats).
         const href =
           "app" in b
             ? b.app === "profiles"
-              ? appCat(x.bot, x.ref)
-              : startApp(x.bot, b.app)
+              ? startApp(x.bot, withPostMarker(`profiles_${x.ref}`, post.key))
+              : startApp(x.bot, withPostMarker(b.app, post.key))
             : deep(x.bot, b.start);
         kb.url(copy?.buttons[ri]?.[ci] ?? b.text, href);
       });
@@ -1514,6 +1517,19 @@ export function registerInline(
   isAdmin: (id?: number) => boolean = () => false,
 ): void {
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
+
+  // A guest actually sent one of the ready-made posts into a chat. Count it per
+  // post so the owner sees which posts get used (needs inline feedback on in
+  // BotFather — /setinlinefeedback; harmless when off). Result ids are
+  // "poster:<key>".
+  bot.on("chosen_inline_result", async (ctx) => {
+    const id = ctx.chosenInlineResult?.result_id ?? "";
+    const m = /^poster:([a-z]{2,20})$/.exec(id);
+    if (!m) return;
+    const { recordPostReach } = await import("@/server/post-reach");
+    void recordPostReach(m[1], "share");
+  });
+
   bot.on("inline_query", async (ctx) => {
     const from = ctx.inlineQuery.from;
     const lang = guestLocale(from.language_code);

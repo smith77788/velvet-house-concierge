@@ -286,7 +286,15 @@ export const meTrack = createServerFn({ method: "POST" })
     });
     if (data.kind === "app_open") {
       const { recordTouch, startParamOf } = await import("@/server/marketing/touch");
-      const startParam = startParamOf(data.initData);
+      const { splitPostMarker } = await import("@/lib/post-marker");
+      // A post may tag the link with its key after a marker; count the open for
+      // that post, then work with the clean base so referral and source
+      // attribution behave exactly as before.
+      const { base: startParam, postKey } = splitPostMarker(startParamOf(data.initData));
+      if (postKey) {
+        const { recordPostReach } = await import("@/server/post-reach");
+        void recordPostReach(postKey, "open");
+      }
       void recordTouch({ tgUserId: u.id }, startParam, "mini_app");
       // A catalogue button on a shared card opened the app with the sharer's
       // referral (profiles_<ref>, or a bare ref_<ref>). Credit it here, exactly

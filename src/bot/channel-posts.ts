@@ -106,18 +106,38 @@ async function readyPicture(webAppUrl: string, key: string): Promise<Buffer | nu
   }
 }
 
-const listScreen = () => {
+const listScreen = (reach?: Map<string, { shares: number; opens: number }>) => {
   const kb = new InlineKeyboard();
-  for (const p of CHANNEL_POSTS) kb.text(p.label, `cp:p:${p.key}`).row();
+  for (const p of CHANNEL_POSTS) {
+    const r = reach?.get(p.key);
+    // Show how each post performed (last 30 days) right on its button, so the
+    // owner publishes the posts that actually bring people in: 📤 sent into a
+    // chat · 👁 opened the app from it.
+    const stat = r && (r.shares || r.opens) ? `  · 📤${r.shares} 👁${r.opens}` : "";
+    kb.text(`${p.label}${stat}`, `cp:p:${p.key}`).row();
+  }
   kb.text("« Настройки", "m:more");
+  const hasReach = reach && [...reach.values()].some((r) => r.shares || r.opens);
   return {
     text:
       "<b>📣 Посты для канала</b>\n\n" +
       "Готовые брендовые посты. Выберите пост, затем — какой под ним фон: " +
-      "ваше фото, обложка из каталога, ИИ-фон или готовая картинка. Посмотрите превью и опубликуйте.",
+      "ваше фото, обложка из каталога, ИИ-фон или готовая картинка. Посмотрите превью и опубликуйте." +
+      (hasReach ? "\n\n<i>📤 — отправлено в чаты · 👁 — открытий приложения (30 дней).</i>" : ""),
     kb,
   };
 };
+
+/** Per-post reach keyed for the list screen; never throws. */
+async function reachMap(): Promise<Map<string, { shares: number; opens: number }>> {
+  try {
+    const { postReachStats } = await import("@/server/post-reach");
+    const rows = await postReachStats(30);
+    return new Map(rows.map((r) => [r.postKey, { shares: r.shares, opens: r.opens }]));
+  } catch {
+    return new Map();
+  }
+}
 
 function sourceScreen(key: string) {
   const kb = new InlineKeyboard();
@@ -184,7 +204,7 @@ export function registerChannelPosts(
   bot.callbackQuery("cp:list", async (ctx) => {
     await ctx.answerCallbackQuery();
     if (!mayPost(ctx)) return;
-    const s = listScreen();
+    const s = listScreen(await reachMap());
     await ctx
       .editMessageText(s.text, { parse_mode: "HTML", reply_markup: s.kb })
       .catch(() => ctx.reply(s.text, { parse_mode: "HTML", reply_markup: s.kb }));

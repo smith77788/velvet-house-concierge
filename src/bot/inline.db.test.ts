@@ -168,8 +168,10 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     );
     // The catalogue button opens the catalogue Mini App directly (?startapp=
     // profiles_<ref>), not the bot's home screen (?start=ref_<ref>), and still
-    // carries the referral so the sharer is credited on open (see meTrack).
-    expect(urls.some((u) => /\?startapp=profiles_[a-z2-9]{8}$/.test(u))).toBe(true);
+    // carries the referral so the sharer is credited on open (see meTrack). The
+    // poster also tags the post key after a `__p` marker, which meTrack strips
+    // back to profiles_<ref> before crediting the referral.
+    expect(urls.some((u) => /\?startapp=profiles_[a-z2-9]{8}(?:__p[a-z]+)?$/.test(u))).toBe(true);
     expect(urls.every((u) => !/\?start=ref_/.test(u))).toBe(true);
   });
 
