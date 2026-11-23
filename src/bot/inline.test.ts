@@ -94,7 +94,7 @@ describe("branded promo posters in inline", () => {
       expect(res.length).toBeGreaterThan(0);
       for (const r of res) {
         expect(r.type).toBe("photo");
-        if (!("photo_url" in r)) continue;
+        if (r.type !== "photo" || !("photo_url" in r)) continue;
         expect(r.photo_url).toContain(`/promo/${lang}/`);
       }
     }
