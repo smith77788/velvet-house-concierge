@@ -1,10 +1,10 @@
-import { InlineKeyboard, type Api } from "grammy";
+import { GrammyError, HttpError, InlineKeyboard, type Api } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { channelChatId, channelPostUrl } from "@/server/channel";
 import { getSettings } from "@/server/db";
 import { withDistributedJobLock } from "@/server/distributed-job-lock";
 import { noteJob } from "@/server/job-health";
-import { claimDuePost, markFailed, type ScheduledPost } from "@/server/scheduled-posts";
+import { claimDuePost, markFailed, retryLater, type ScheduledPost } from "@/server/scheduled-posts";
 import { recordBotError } from "./status";
 
 // Publishes posts scheduled from «📣 Посты для канала» when their time comes.
@@ -21,6 +21,20 @@ function keyboardFor(post: ScheduledPost): InlineKeyboard | undefined {
     for (const b of row) if (b.url) kb.url(b.text, b.url);
   });
   return kb;
+}
+
+/**
+ * Seconds to wait before another try when the error is temporary (flood limit,
+ * Telegram 5xx, network), or null when retrying cannot help (no rights, bad
+ * channel, expired file).
+ */
+export function transientRetryDelay(e: unknown): number | null {
+  if (e instanceof HttpError) return 60;
+  if (e instanceof GrammyError) {
+    if (e.error_code === 429) return (e.parameters?.retry_after ?? 30) + 5;
+    if (e.error_code >= 500) return 60;
+  }
+  return null;
 }
 
 /** Tell the admin who scheduled the post that it could not be published. */
@@ -71,6 +85,10 @@ export async function publishDueScheduledPosts(api: Api): Promise<number> {
         .catch(() => {});
     } catch (e) {
       recordBotError(e);
+      // A flood limit or a Telegram hiccup should not cost the post: queue it
+      // again a little later, a few times, before giving up.
+      const delay = transientRetryDelay(e);
+      if (delay != null && (await retryLater(post.id, delay).catch(() => false))) continue;
       await markFailed(post.id).catch(() => {});
       await notifyAdminFailure(api, post);
     }

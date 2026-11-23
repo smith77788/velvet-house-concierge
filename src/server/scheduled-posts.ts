@@ -19,6 +19,8 @@ export type ScheduledPost = {
   label: string;
   publishAt: string;
   status: "pending" | "sent" | "failed" | "canceled";
+  /** Earlier publish tries that hit a temporary Telegram/network error. */
+  attempts: number;
 };
 
 let _ready: Promise<void> | null = null;
@@ -45,6 +47,7 @@ function ensureScheduledPostsSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due
         ON scheduled_posts(publish_at) WHERE status = 'pending'`;
     await s`CREATE INDEX IF NOT EXISTS idx_scheduled_posts_admin ON scheduled_posts(admin_tg_id)`;
+    await s`ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -62,6 +65,7 @@ type Row = {
   label: string;
   publish_at: string | Date;
   status: ScheduledPost["status"];
+  attempts?: number | null;
 };
 
 const toPost = (r: Row): ScheduledPost => ({
@@ -74,6 +78,7 @@ const toPost = (r: Row): ScheduledPost => ({
   label: r.label ?? "",
   publishAt: new Date(r.publish_at).toISOString(),
   status: r.status,
+  attempts: Number(r.attempts ?? 0),
 });
 
 /** Store a post to publish later. Returns its id. */
@@ -143,7 +148,39 @@ export async function claimDuePost(): Promise<ScheduledPost | null> {
   return row ? toPost(row) : null;
 }
 
+/** Most publish tries for one post before a temporary error counts as final. */
+export const MAX_PUBLISH_ATTEMPTS = 5;
+
+/**
+ * Put a claimed post back in the queue after a temporary error (Telegram flood
+ * limit, 5xx, network), to be tried again in `delaySec`. Returns false when it
+ * has used up its tries — the caller then treats the failure as final.
+ */
+export async function retryLater(id: number, delaySec: number): Promise<boolean> {
+  await ensureScheduledPostsSchema();
+  const wait = Math.max(30, Math.min(3600, Math.round(delaySec)));
+  const done = await sql()`
+    UPDATE scheduled_posts
+    SET status = 'pending', sent_at = NULL, attempts = attempts + 1,
+        publish_at = now() + make_interval(secs => ${wait}::int)
+    WHERE id = ${id} AND attempts + 1 < ${MAX_PUBLISH_ATTEMPTS}
+    RETURNING id`;
+  return done.length > 0;
+}
+
 export async function markFailed(id: number): Promise<void> {
   await ensureScheduledPostsSchema();
   await sql()`UPDATE scheduled_posts SET status = 'failed' WHERE id = ${id}`;
+}
+
+/** Finished posts (sent, failed, canceled) are history once old enough. */
+export async function purgeOldScheduledPosts(days = 90): Promise<number> {
+  if (!dbAvailable()) return 0;
+  await ensureScheduledPostsSchema();
+  const done = await sql()`
+    DELETE FROM scheduled_posts
+    WHERE status <> 'pending'
+      AND COALESCE(sent_at, publish_at) < now() - make_interval(days => ${days}::int)
+    RETURNING id`;
+  return done.length;
 }

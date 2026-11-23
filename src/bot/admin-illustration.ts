@@ -11,7 +11,7 @@ export function adminIllustrationUrl(
     const url = new URL(webAppUrl);
     if (url.protocol !== "https:") return undefined;
     return new URL(
-      section === "menu" ? "/bot-ui/admin-menu-v1.png" : "/bot-ui/sections/admin-settings-v1.png",
+      section === "menu" ? "/bot-ui/admin-menu-v2.jpg" : "/bot-ui/sections/admin-settings-v2.jpg",
       url.origin,
     ).href;
   } catch {

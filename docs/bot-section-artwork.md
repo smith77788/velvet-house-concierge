@@ -1,7 +1,7 @@
 # Telegram section artwork
 
 The bot has 42 distinct generated section banners in `public/bot-ui/sections`,
-alongside the existing `public/bot-ui/admin-menu-v1.png`. Each composition is a
+alongside the existing `public/bot-ui/admin-menu-v2.jpg`. Each composition is a
 wide, text-free charcoal-and-gold illustration. Translated titles, information
 and buttons remain native Telegram text; generated artwork contains no claims
 about a person's identity or verification.

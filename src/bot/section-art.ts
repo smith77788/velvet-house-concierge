@@ -181,7 +181,7 @@ export function sectionArtUrl(base: string, section: SectionArt): string | null 
   try {
     const origin = new URL(base);
     if (origin.protocol !== "https:") return null;
-    return `${origin.origin}/bot-ui/sections/${section}-v1.png`;
+    return `${origin.origin}/bot-ui/sections/${section}-v2.jpg`;
   } catch {
     return null;
   }

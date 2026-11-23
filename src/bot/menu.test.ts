@@ -152,7 +152,7 @@ describe("admin menu", () => {
   test("menu button opens the dashboard with counts", async () => {
     await say(MENU_BUTTON);
     const m = last("sendPhoto").payload;
-    expect(m.photo).toBe("https://app.example/bot-ui/admin-menu-v1.png");
+    expect(m.photo).toBe("https://app.example/bot-ui/admin-menu-v2.jpg");
     expect(m.caption).toContain("Анкет: 1, на сайте: 1");
     expect(m.caption).toContain("Новых заявок: 1");
     expect(buttons(m)).toContain("📋 Анкеты (1)");
@@ -171,7 +171,7 @@ describe("admin menu", () => {
   test("owner settings use their own artwork and caption", async () => {
     await press("m:more");
     const m = last("sendPhoto").payload;
-    expect(m.photo).toBe("https://app.example/bot-ui/sections/admin-settings-v1.png");
+    expect(m.photo).toBe("https://app.example/bot-ui/sections/admin-settings-v2.jpg");
     expect(m.caption).toContain("Настройки");
     expect(buttons(m)).toContain("« Меню");
   });

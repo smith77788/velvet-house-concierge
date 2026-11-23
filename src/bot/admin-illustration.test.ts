@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import { InlineKeyboard, type Context } from "grammy";
@@ -20,19 +21,18 @@ const setup = (photo = false) => {
 };
 
 describe("administrative illustration", () => {
-  it("ships a wide PNG within Telegram's photo limits", async () => {
-    const image = await readFile(new URL("../../public/bot-ui/admin-menu-v1.png", import.meta.url));
-    expect(image.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
-    const width = image.readUInt32BE(16);
-    const height = image.readUInt32BE(20);
+  it("ships a wide JPEG within Telegram's photo limits", async () => {
+    const image = await readFile(new URL("../../public/bot-ui/admin-menu-v2.jpg", import.meta.url));
+    expect(image.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+    const { width = 0, height = 0 } = await sharp(image).metadata();
     expect(width / height).toBe(3);
     expect(width + height).toBeLessThanOrEqual(10_000);
-    expect(image.length).toBeLessThan(10 * 1024 * 1024);
+    expect(image.length).toBeLessThan(1024 * 1024);
   });
 
   it("uses a fixed HTTPS asset, with no credentials, query or application path", () => {
     expect(adminIllustrationUrl("https://user:pass@app.example/app?token=secret")).toBe(
-      "https://app.example/bot-ui/admin-menu-v1.png",
+      "https://app.example/bot-ui/admin-menu-v2.jpg",
     );
     for (const url of ["", "garbage", "http://localhost", "file:///etc/passwd"]) {
       expect(adminIllustrationUrl(url)).toBeUndefined();

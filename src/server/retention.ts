@@ -5,6 +5,8 @@ import { purgeExpiredTrustReports } from "./trust";
 import { localizeClosedProfileLinkPhotos } from "./photo-url-migration";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
+import { purgeOldPostReach } from "./post-reach";
+import { purgeOldScheduledPosts } from "./scheduled-posts";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -56,6 +58,13 @@ async function sweep(days: number): Promise<void> {
     } catch (e) {
       failure ??= e;
       console.error("[retention] trust report cleanup failed:", e);
+    }
+    try {
+      await purgeOldPostReach(); // per-post shares/opens beyond the reporting window
+      await purgeOldScheduledPosts(); // published/canceled scheduled posts
+    } catch (e) {
+      failure ??= e;
+      console.error("[retention] post history cleanup failed:", e);
     }
     try {
       await localizeClosedProfileLinkPhotos();

@@ -53,4 +53,44 @@ describe.skipIf(!url)("scheduled channel posts on Postgres", () => {
     // The future post is not claimed; the due one is not claimed twice.
     expect(await mod.claimDuePost()).toBeNull();
   });
+
+  it("requeues a post after a temporary error, up to the attempt limit", async () => {
+    const { sql } = await import("./db");
+    const id = await mod.schedulePost(9005, { ...base, publishAt: new Date(Date.now() - 1000) });
+    let claimed = await mod.claimDuePost();
+    expect(claimed!.id).toBe(id);
+    expect(await mod.retryLater(id, 60)).toBe(true);
+    // Pending again, but not due yet.
+    expect(await mod.claimDuePost()).toBeNull();
+    expect((await mod.listScheduledPosts(9005))[0]!.attempts).toBe(1);
+    // Exhaust the remaining tries.
+    for (let i = 2; i < mod.MAX_PUBLISH_ATTEMPTS; i++) {
+      await sql()`UPDATE scheduled_posts SET publish_at = now() - interval '1 second' WHERE id = ${id}`;
+      claimed = await mod.claimDuePost();
+      expect(claimed!.id).toBe(id);
+      expect(await mod.retryLater(id, 60)).toBe(true);
+    }
+    await sql()`UPDATE scheduled_posts SET publish_at = now() - interval '1 second' WHERE id = ${id}`;
+    expect((await mod.claimDuePost())!.id).toBe(id);
+    expect(await mod.retryLater(id, 60)).toBe(false);
+  });
+
+  it("purges finished posts once they are old, never pending ones", async () => {
+    const { sql } = await import("./db");
+    const old = await mod.schedulePost(9006, {
+      ...base,
+      publishAt: new Date(Date.now() + 3_600_000),
+    });
+    const pending = await mod.schedulePost(9006, {
+      ...base,
+      publishAt: new Date(Date.now() + 3_600_000),
+    });
+    await sql()`UPDATE scheduled_posts SET status = 'sent', sent_at = now() - interval '100 days' WHERE id = ${old}`;
+    await sql()`UPDATE scheduled_posts SET publish_at = now() - interval '200 days' WHERE id = ${pending}`;
+    expect(await mod.purgeOldScheduledPosts(90)).toBe(1);
+    const left = await sql()<
+      { id: string }[]
+    >`SELECT id FROM scheduled_posts WHERE id IN (${old}, ${pending})`;
+    expect(left.map((r) => Number(r.id))).toEqual([pending]);
+  });
 });

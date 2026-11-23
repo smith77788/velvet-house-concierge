@@ -1,6 +1,6 @@
 # Administrative screen artwork
 
-The admin home and owner settings show `public/bot-ui/admin-menu-v1.png`, a
+The admin home and owner settings show `public/bot-ui/admin-menu-v2.jpg`, a
 generated, non-promotional illustration of inbox, dashboard and settings icons.
 Its wide 3:1 format leaves room for controls on a phone. Captions remain actual
 Telegram text, not text baked into the image. No generation key or runtime image

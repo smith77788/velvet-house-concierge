@@ -1,3 +1,4 @@
+import sharp from "sharp";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { beforeEach, describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
@@ -18,15 +19,16 @@ describe("section inventory", () => {
     const hashes = new Set<string>();
     for (const key of SECTION_ART) {
       const bytes = await readFile(
-        new URL(`../../public/bot-ui/sections/${key}-v1.png`, import.meta.url),
+        new URL(`../../public/bot-ui/sections/${key}-v2.jpg`, import.meta.url),
       );
-      expect(bytes.subarray(0, 8).toString("hex"), key).toBe("89504e470d0a1a0a");
-      const w = bytes.readUInt32BE(16),
-        h = bytes.readUInt32BE(20);
+      // JPEG: Telegram re-encodes photos as JPEG anyway, and a ~250 KB file
+      // reaches Telegram's fetcher far faster than the old ~2 MB PNG.
+      expect(bytes.subarray(0, 3).toString("hex"), key).toBe("ffd8ff");
+      const { width: w = 0, height: h = 0 } = await sharp(bytes).metadata();
       expect(w / h, key).toBeGreaterThanOrEqual(2.8);
       expect(w / h, key).toBeLessThanOrEqual(3.3);
       expect(w + h, key).toBeLessThanOrEqual(10_000);
-      expect(bytes.length, key).toBeLessThan(10 * 1024 * 1024);
+      expect(bytes.length, key).toBeLessThan(1024 * 1024);
       hashes.add(createHash("sha256").update(bytes).digest("hex"));
     }
     expect(hashes.size).toBe(SECTION_ART.length);
@@ -117,7 +119,7 @@ describe("section inventory", () => {
 
   it("only forms static HTTPS asset URLs without credentials or queries", () => {
     expect(sectionArtUrl("https://user:secret@example.com/app?token=x", "start")).toBe(
-      "https://example.com/bot-ui/sections/start-v1.png",
+      "https://example.com/bot-ui/sections/start-v2.jpg",
     );
     expect(sectionArtUrl("http://example.com", "start")).toBeNull();
     expect(sectionArtUrl("", "start")).toBeNull();
@@ -241,7 +243,7 @@ describe("illustrated navigation with real screen middleware", () => {
     expect(photos).toHaveLength(2);
     const pin = photos[0].result.message_id;
     expect(photos[0].p.photo).toContain("/brand/");
-    expect(photos[1].p.photo).toContain("/start-v1.png");
+    expect(photos[1].p.photo).toContain("/start-v2.jpg");
     const greeting = photos[1].result.message_id;
     const menu = of("sendMessage")[0].result.message_id;
     expect(of("pinChatMessage")[0].p.message_id).toBe(pin);
@@ -258,7 +260,7 @@ describe("illustrated navigation with real screen middleware", () => {
     calls = [];
     await press("gm:more", photo);
     expect(of("editMessageMedia")[0].p.media).toMatchObject({ type: "photo", caption: "More" });
-    expect(of("editMessageMedia")[0].p.media.media).toContain("more-v1.png");
+    expect(of("editMessageMedia")[0].p.media.media).toContain("more-v2.jpg");
     expect(of("sendPhoto")).toHaveLength(0);
     unchanged = true;
     await press("gm:more", photo);
