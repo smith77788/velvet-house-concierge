@@ -61,6 +61,7 @@ import { registerVideoCheck } from "./video-check";
 import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerChannelPosts } from "./channel-posts";
+import { startScheduledPosts } from "./scheduled-posts-run";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
 import { registerMirror } from "./mirror";
@@ -1193,6 +1194,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     startBirthdays(bot.api, WEBAPP_URL);
     startForesight(bot.api);
     startRepeatReminders(bot.api);
+    startScheduledPosts(bot.api);
   }
 
   // Without a database there is no dialog archive: plain text from non-admins

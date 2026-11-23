@@ -10,6 +10,12 @@ import { PROMO_CARD_KEYS, PROMO_GEN_PROMPT, photoPoster, promoCardJpeg } from "@
 import { generateBackground, imageGenAvailable } from "@/server/image-gen";
 import { deleteSavedPost, getSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
 import {
+  cancelScheduledPost,
+  listScheduledPosts,
+  schedulePost,
+} from "@/server/scheduled-posts";
+import { formatMoscow, parseScheduleTime } from "@/lib/schedule-time";
+import {
   CHANNEL_POSTS,
   type ChannelPost as Post,
   type PostButton as Btn,
@@ -87,6 +93,20 @@ const lastFileId = new Map<number, { key: string; fileId: string; at: number }>(
 // Admins who tapped «Своё фото» and whose next photo becomes the poster.
 const awaitingPhoto = new Map<number, { key: string; until: number }>();
 const PHOTO_WAIT_MS = 5 * 60_000;
+// Admins who tapped «⏰ Запланировать» and whose next text is the time. The post
+// to schedule (picture file_id, caption, buttons, channel) is captured here so
+// it is published later exactly as previewed.
+type PendingSchedule = {
+  key: string;
+  fileId: string;
+  caption: string;
+  label: string;
+  buttons: { text: string; url: string }[][];
+  channel: string;
+  until: number;
+};
+const awaitingSchedule = new Map<number, PendingSchedule>();
+const SCHEDULE_WAIT_MS = 5 * 60_000;
 
 async function brandedFromPhoto(key: string, photo: Buffer): Promise<Buffer | null> {
   return PROMO_CARD_KEYS.includes(key) ? photoPoster(photo) : null;
@@ -190,8 +210,10 @@ export function registerChannelPosts(
     const bar = new InlineKeyboard();
     if (extra) for (const row of extra.inline_keyboard) bar.row(...row);
     if (fileId) bar.row().text("💾 Сохранить как код", `cp:save:${post.key}`);
-    if (channelChatId(settings.info_channel))
+    if (channelChatId(settings.info_channel)) {
       bar.row().text("📣 Опубликовать в канал", `cp:go:${post.key}`);
+      if (fileId) bar.row().text("⏰ Запланировать", `cp:sched:${post.key}`);
+    }
     bar.row().text("« К постам", "cp:list");
     await ctx.reply(
       channelChatId(settings.info_channel)
@@ -387,6 +409,108 @@ export function registerChannelPosts(
       recordBotError(e);
       await ctx.reply("❌ Не удалось сохранить пост. Попробуйте ещё раз.", keepMessage());
     }
+  });
+
+  // Schedule the previewed post: ask for a time, then store it for the
+  // background publisher (src/bot/scheduled-posts-run.ts).
+  bot.callbackQuery(/^cp:sched:([a-z]{3,20})$/, async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from || !ctx.me)
+      return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
+    const post = byKey.get(ctx.match[1]);
+    const shot = lastFileId.get(ctx.from.id);
+    if (!post || !shot || shot.key !== post.key)
+      return void (await ctx.answerCallbackQuery({
+        text: "Превью устарело — откройте пост заново.",
+        show_alert: true,
+      }));
+    const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+    if (!channelChatId(settings.info_channel))
+      return void (await ctx.answerCallbackQuery({ text: "Канал не настроен.", show_alert: true }));
+    await ctx.answerCallbackQuery();
+    const buttons = postMarkup(ctx.me.username, post).inline_keyboard.map((row) =>
+      row.flatMap((b) => ("url" in b && b.url ? [{ text: b.text, url: b.url }] : [])),
+    );
+    awaitingSchedule.set(ctx.from.id, {
+      key: post.key,
+      fileId: shot.fileId,
+      caption: post.caption,
+      label: post.label,
+      buttons,
+      channel: settings.info_channel ?? "",
+      until: Date.now() + SCHEDULE_WAIT_MS,
+    });
+    await ctx.reply(
+      "⏰ Во сколько опубликовать? Напишите время по Москве:\n" +
+        "• <code>19:00</code> — сегодня (или завтра, если уже прошло)\n" +
+        "• <code>завтра 19:00</code>\n" +
+        "• <code>25.11 19:00</code> или <code>25.11.2026 19:00</code>",
+      keepMessage({ parse_mode: "HTML" as const }),
+    );
+  });
+
+  // The admin's reply with the time for a post they are scheduling.
+  bot.on("message:text", async (ctx, next) => {
+    const uid = ctx.from?.id;
+    const pend = uid ? awaitingSchedule.get(uid) : undefined;
+    if (!pend || ctx.chat.type !== "private") return next();
+    const text = ctx.message.text.trim();
+    // Let commands and saved-post codes fall through to their own handlers.
+    if (text.startsWith("/")) return next();
+    if (pend.until < Date.now() || !mayPost(ctx)) {
+      awaitingSchedule.delete(uid!);
+      return next();
+    }
+    const parsed = parseScheduleTime(text);
+    if ("error" in parsed) {
+      return void (await ctx.reply(parsed.error, keepMessage()));
+    }
+    awaitingSchedule.delete(uid!);
+    try {
+      await schedulePost(uid!, {
+        channel: pend.channel,
+        photoFileId: pend.fileId,
+        caption: pend.caption,
+        buttons: pend.buttons,
+        label: pend.label,
+        publishAt: parsed.at,
+      });
+      await ctx.reply(
+        `✅ Запланировано: «${pend.label || "пост"}» выйдет ${formatMoscow(parsed.at)}.\n\n` +
+          `Список отложенных: /scheduled`,
+        keepMessage(),
+      );
+    } catch (e) {
+      recordBotError(e);
+      await ctx.reply("❌ Не удалось запланировать пост. Попробуйте ещё раз.", keepMessage());
+    }
+  });
+
+  // Pending scheduled posts: when each goes out, and how to cancel.
+  bot.command("scheduled", async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return;
+    const posts = await listScheduledPosts(ctx.from.id).catch(() => []);
+    if (!posts.length)
+      return void (await ctx.reply(
+        "Отложенных постов нет. Соберите пост в «📣 Посты для канала» и нажмите «⏰ Запланировать».",
+        keepMessage(),
+      ));
+    const lines = posts.map(
+      (p) =>
+        `• ${formatMoscow(new Date(p.publishAt))} — ${p.label || "пост"}  ·  отменить: /unschedule_${p.id}`,
+    );
+    await ctx.reply(
+      `<b>Отложенные посты</b>\n\n${lines.join("\n")}`,
+      keepMessage({ parse_mode: "HTML" as const }),
+    );
+  });
+
+  bot.hears(/^\/unschedule_(\d{1,18})$/, async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return;
+    const ok = await cancelScheduledPost(ctx.from.id, Number(ctx.match[1])).catch(() => false);
+    await ctx.reply(
+      ok ? "Отложенный пост отменён." : "Пост не найден среди ваших отложенных.",
+      keepMessage(),
+    );
   });
 
   // An admin's saved posts: codes, labels and how to delete.

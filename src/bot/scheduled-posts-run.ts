@@ -1,0 +1,102 @@
+import { InlineKeyboard, type Api } from "grammy";
+import { dbAvailable } from "@/server/db";
+import { channelChatId, channelPostUrl } from "@/server/channel";
+import { getSettings } from "@/server/db";
+import { withDistributedJobLock } from "@/server/distributed-job-lock";
+import { noteJob } from "@/server/job-health";
+import { claimDuePost, markFailed, type ScheduledPost } from "@/server/scheduled-posts";
+import { recordBotError } from "./status";
+
+// Publishes posts scheduled from «📣 Посты для канала» when their time comes.
+// Runs on the leader only, every minute, under a distributed lock so a post is
+// published exactly once even across server processes.
+
+const TICK_MS = 60_000;
+
+function keyboardFor(post: ScheduledPost): InlineKeyboard | undefined {
+  if (!post.buttons.length) return undefined;
+  const kb = new InlineKeyboard();
+  post.buttons.forEach((row, ri) => {
+    if (ri > 0) kb.row();
+    for (const b of row) if (b.url) kb.url(b.text, b.url);
+  });
+  return kb;
+}
+
+/** Tell the admin who scheduled the post that it could not be published. */
+async function notifyAdminFailure(api: Api, post: ScheduledPost): Promise<void> {
+  await api
+    .sendMessage(
+      post.adminId,
+      `⚠️ Не удалось опубликовать отложенный пост «${post.label || "пост"}». ` +
+        `Проверьте, что бот — администратор канала с правом публикации, и соберите пост заново.`,
+    )
+    .catch(() => {});
+}
+
+/** Publish every post whose time has come. Best effort; never throws. */
+export async function publishDueScheduledPosts(api: Api): Promise<number> {
+  if (!dbAvailable()) return 0;
+  let published = 0;
+  // Bound the batch so one tick can't run away if the clock jumped.
+  for (let i = 0; i < 20; i++) {
+    const post = await claimDuePost().catch((e) => {
+      recordBotError(e);
+      return null;
+    });
+    if (!post) break;
+    // Prefer the channel configured now; fall back to the one stored with the
+    // post (the owner may have changed the setting since).
+    const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+    const chatId = channelChatId(settings.info_channel) ?? channelChatId(post.channel);
+    if (!chatId) {
+      await markFailed(post.id).catch(() => {});
+      await notifyAdminFailure(api, post);
+      continue;
+    }
+    try {
+      const sent = await api.sendPhoto(chatId, post.photoFileId, {
+        caption: post.caption,
+        parse_mode: "HTML",
+        ...(post.buttons.length ? { reply_markup: keyboardFor(post) } : {}),
+      });
+      published++;
+      const link = channelPostUrl(settings.info_channel, sent.message_id);
+      await api
+        .sendMessage(
+          post.adminId,
+          `✅ Отложенный пост «${post.label || "пост"}» опубликован${link ? `: ${link}` : "."}`,
+          { link_preview_options: { is_disabled: true } },
+        )
+        .catch(() => {});
+    } catch (e) {
+      recordBotError(e);
+      await markFailed(post.id).catch(() => {});
+      await notifyAdminFailure(api, post);
+    }
+  }
+  return published;
+}
+
+let timer: ReturnType<typeof setInterval> | undefined;
+
+/** Start the once-a-minute publisher. Idempotent; no-op without a DB. */
+export function startScheduledPosts(api: Api): void {
+  if (timer || !dbAvailable()) return;
+  const tick = () => {
+    void withDistributedJobLock("job:scheduled-posts", async () => {
+      let failure: unknown;
+      await publishDueScheduledPosts(api).catch((e) => {
+        failure = e;
+        console.error("[scheduled-posts] pass failed:", e);
+      });
+      noteJob("scheduled-posts", failure);
+    }).catch((e) => {
+      noteJob("scheduled-posts", e);
+      console.error("[scheduled-posts] pass failed:", e);
+    });
+  };
+  timer = setInterval(tick, TICK_MS);
+  timer.unref?.();
+  setTimeout(tick, 20_000).unref?.();
+}
