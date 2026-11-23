@@ -13,6 +13,7 @@ import { isTopNow } from "@/lib/profile-top";
 import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 import { CHANNEL_POSTS } from "./channel-posts";
+import { postCopy } from "@/lib/channel-post-copy";
 import { pickedId } from "@/lib/share-menu";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
@@ -965,13 +966,27 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
  * catalogue photo is used. Russian only (captions are Russian) and only when
  * there is a host to serve the image from.
  */
+const POSTER_DESC: Record<Lang, string> = {
+  ru: "Готовый пост с картинкой — отправьте в любой чат",
+  en: "A ready post with a picture — send to any chat",
+  ar: "منشور جاهز بصورة — أرسله إلى أي محادثة",
+};
+
 export function posterResults(x: Ctx): InlineQueryResult[] {
-  if (!x.app || x.lang !== "ru") return [];
+  if (!x.app) return [];
+  // Russian uses CHANNEL_POSTS as is; English and Arabic get localised copy and
+  // their own rendered images (public/promo/<lang>/). Other languages: no posts.
+  const loc = x.lang === "ru" ? null : postCopy;
+  if (x.lang !== "ru" && x.lang !== "en" && x.lang !== "ar") return [];
+  const langDir = x.lang === "ru" ? "" : `${x.lang}/`;
   return CHANNEL_POSTS.map((post) => {
+    const copy = loc ? loc(post.key, x.lang) : null;
+    const label = copy?.label ?? post.label;
+    const caption = copy?.caption ?? post.caption;
     const kb = new InlineKeyboard();
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
-      for (const b of row) {
+      row.forEach((b, ci) => {
         // Every button opens its target directly inside Telegram: an app
         // section via ?startapp= (the catalogue carries the sharer's referral,
         // credited on open), a bot flow (evening, gift) via ?start=. Earlier
@@ -983,19 +998,19 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
               ? appCat(x.bot, x.ref)
               : startApp(x.bot, b.app)
             : deep(x.bot, b.start);
-        kb.url(b.text, href);
-      }
+        kb.url(copy?.buttons[ri]?.[ci] ?? b.text, href);
+      });
     });
     return {
       type: "photo",
       id: `poster:${post.key}`,
-      photo_url: `${x.app}/promo/${post.key}.jpg?v=${PROMO_IMG_V}`,
-      thumbnail_url: `${x.app}/promo/${post.key}-t.jpg?v=${PROMO_IMG_V}`,
+      photo_url: `${x.app}/promo/${langDir}${post.key}.jpg?v=${PROMO_IMG_V}`,
+      thumbnail_url: `${x.app}/promo/${langDir}${post.key}-t.jpg?v=${PROMO_IMG_V}`,
       photo_width: 1080,
       photo_height: 1350,
-      title: `📣 ${post.label}`,
-      description: "Готовый пост с картинкой — отправьте в любой чат",
-      caption: post.caption,
+      title: `📣 ${label}`,
+      description: POSTER_DESC[x.lang],
+      caption,
       parse_mode: "HTML",
       reply_markup: kb,
     };

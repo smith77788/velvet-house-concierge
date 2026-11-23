@@ -156,6 +156,45 @@ const POSTERS = {
   },
 };
 
+/**
+ * Localised headlines for the inline posters, so a guest sharing into an
+ * English- or Arabic-speaking chat gets the picture in that language too.
+ * Keys and `src`/`pos` come from POSTERS above; only the words change. These
+ * render into public/promo/en/ and public/promo/ar/ (Arabic right-to-left);
+ * the Russian originals in public/promo/ are left as they are.
+ */
+const L10N = {
+  en: {
+    girls: { lines: ["Choose", "yours"], sub: "Profiles with real photos" },
+    premium: { lines: ["Private", "catalogue"], sub: "Members only" },
+    evening: { lines: ["Evening,", "handled"], sub: "One line — the concierge does the rest" },
+    privacy: { lines: ["No one", "will know"], sub: "No names, no calls, no trace" },
+    today: { lines: ["Free", "today"], sub: "A meeting is possible tonight" },
+    elite: { lines: ["Company", "at your level"], sub: "Style, manners, discretion" },
+    travel: { lines: ["Fly", "together?"], sub: "A companion for any trip" },
+    verified: { lines: ["Photo", "= real"], sub: "Live check, no fakes" },
+    concierge: { lines: ["Just", "say it"], sub: "The concierge handles everything" },
+    gift: { lines: ["A gift,", "no name"], sub: "Access to the private catalogue" },
+    vip: { lines: ["VIP", "only"], sub: "A first-class evening" },
+  },
+  ar: {
+    girls: { lines: ["اختَر", "رفيقتك"], sub: "ملفات بصور حقيقية" },
+    premium: { lines: ["الكتالوج", "المغلق"], sub: "للأعضاء فقط" },
+    evening: { lines: ["أمسية", "جاهزة"], sub: "جملة واحدة ويتكفّل الكونسيرج بالباقي" },
+    privacy: { lines: ["لن يعرف", "أحد"], sub: "بلا أسماء أو مكالمات أو أثر" },
+    today: { lines: ["متاحات", "الليلة"], sub: "اللقاء ممكن هذا المساء" },
+    elite: { lines: ["رفيقة", "بمستواك"], sub: "أناقة وذوق وخصوصية" },
+    travel: { lines: ["نسافر", "معاً؟"], sub: "رفيقة لأي رحلة" },
+    verified: { lines: ["الصورة", "حقيقية"], sub: "تحقّق مباشر بلا تزييف" },
+    concierge: { lines: ["فقط", "اطلب"], sub: "الكونسيرج يرتّب كل شيء" },
+    gift: { lines: ["هدية", "بلا اسم"], sub: "دخول إلى الكتالوج المغلق" },
+    vip: { lines: ["لكبار", "الضيوف"], sub: "أمسية من الطراز الأول" },
+  },
+};
+
+const AR_SERIF = "'Noto Naskh Arabic','Noto Serif Display','DejaVu Serif',serif";
+const AR_SANS = "'Noto Naskh Arabic','Inter Tight','DejaVu Sans',sans-serif";
+
 /** System cards (topics match src/server/topic-card.ts). */
 const CARDS = {
   cities: { src: "cityNight", pos: "centre", title: "Анкеты по городам" },
@@ -235,18 +274,31 @@ async function watermark(width, opacity) {
 /** Height of the mark at a given width (keeps the crop's proportions). */
 const markH = (w) => Math.round((w * MARK_CROP.height) / MARK_CROP.width);
 
-function posterOverlay(p, W, H) {
+function posterOverlay(p, W, H, lang = "ru") {
+  const rtl = lang === "ar";
+  const serif = rtl ? AR_SERIF : SERIF;
+  const sans = rtl ? AR_SANS : SANS;
   const x = 76;
+  // Right-to-left headlines hang off the right edge; everything else keeps the
+  // left-anchored editorial layout, including the latin brand line.
+  // Arabic is right-to-left: anchor the headline to the right margin with
+  // text-anchor="end" and let the Arabic characters' own bidi shape the run.
+  // (A `direction="rtl"` attribute on top of that double-flips it and the text
+  // runs off the right edge, so it is deliberately left out.)
+  const tx = rtl ? W - x : x;
+  const anchor = rtl ? ` text-anchor="end"` : "";
+  const dir = "";
   const size = 104;
   const lead = 112;
   const subY = H - 168;
   const lastY = subY - 70;
   const firstY = lastY - lead * (p.lines.length - 1);
   const ruleY = firstY - size + 6;
+  const ruleX = rtl ? W - x - 64 : x;
   const lines = p.lines
     .map(
       (l, i) =>
-        `<text x="${x}" y="${firstY + i * lead}" font-family="${SERIF}" font-size="${size}" ` +
+        `<text x="${tx}" y="${firstY + i * lead}"${anchor}${dir} font-family="${serif}" font-size="${size}" ` +
         `font-weight="500" fill="${CREAM}">${esc(l)}</text>`,
     )
     .join("");
@@ -263,9 +315,9 @@ function posterOverlay(p, W, H) {
       `</defs>` +
       `<rect width="${W}" height="${H}" fill="url(#t)"/>` +
       `<rect width="${W}" height="${H}" fill="url(#b)"/>` +
-      `<rect x="${x}" y="${ruleY}" width="64" height="3" rx="1.5" fill="${GOLD}"/>` +
+      `<rect x="${ruleX}" y="${ruleY}" width="64" height="3" rx="1.5" fill="${GOLD}"/>` +
       lines +
-      `<text x="${x}" y="${subY}" font-family="${SANS}" font-size="38" font-weight="500" ` +
+      `<text x="${tx}" y="${subY}"${anchor}${dir} font-family="${sans}" font-size="38" font-weight="500" ` +
       `fill="${CREAM}" fill-opacity="0.86">${esc(p.sub)}</text>` +
       `<rect x="${x}" y="${H - 112}" width="${W - 2 * x}" height="1" fill="${GOLD}" fill-opacity="0.35"/>` +
       `<text x="${x}" y="${H - 66}" font-family="${SERIF}" font-size="26" letter-spacing="9" ` +
@@ -301,7 +353,11 @@ function cardOverlay(c, W, H) {
 async function main() {
   await mkdir(path.join(OUT, "card"), { recursive: true });
   const only = process.argv[2];
+  // "l10n" renders only the localised (EN/AR) posters, leaving the Russian
+  // originals and the system cards untouched.
+  const l10nOnly = only === "l10n";
   for (const [key, p] of Object.entries(POSTERS)) {
+    if (l10nOnly) break;
     if (only && only !== key) continue;
     const [W, H] = [1080, 1350];
     const markW = Math.round(W * 0.9);
@@ -327,7 +383,40 @@ async function main() {
     await writeFile(path.join(OUT, `${key}-t.jpg`), thumb);
     console.log("poster", key, full.length);
   }
+  // Localised posters (EN / AR) into public/promo/<lang>/. The photo, crop and
+  // brand mark are identical to the Russian poster; only the headline changes.
+  for (const [lang, set] of Object.entries(L10N)) {
+    await mkdir(path.join(OUT, lang), { recursive: true });
+    for (const [key, loc] of Object.entries(set)) {
+      if (only && !l10nOnly && only !== `${lang}:${key}`) continue;
+      const base = POSTERS[key];
+      if (!base) continue;
+      const [W, H] = [1080, 1350];
+      const markW = Math.round(W * 0.9);
+      const mark = await watermark(markW, 0.4);
+      const content = { src: base.src, pos: base.pos, lines: loc.lines, sub: loc.sub };
+      const img = sharp(await photo(base.src, W, H, base.pos)).composite([
+        {
+          input: mark,
+          top: Math.round((H - markH(markW)) / 2 - 40),
+          left: Math.round((W - markW) / 2),
+        },
+        { input: posterOverlay(content, W, H, lang) },
+      ]);
+      const full = await img
+        .jpeg({ quality: 84, mozjpeg: true, chromaSubsampling: "4:4:4" })
+        .toBuffer();
+      await writeFile(path.join(OUT, lang, `${key}.jpg`), full);
+      const thumb = await sharp(full)
+        .resize(240, 300)
+        .jpeg({ quality: 80, mozjpeg: true })
+        .toBuffer();
+      await writeFile(path.join(OUT, lang, `${key}-t.jpg`), thumb);
+      console.log("poster", `${lang}/${key}`, full.length);
+    }
+  }
   for (const [topic, c] of Object.entries(CARDS)) {
+    if (l10nOnly) break;
     if (only && only !== `card:${topic}`) continue;
     const [W, H] = [1200, 630];
     const markW = Math.round((H * 0.94 * MARK_CROP.width) / MARK_CROP.height);

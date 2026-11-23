@@ -63,11 +63,17 @@ describe("branded promo posters in inline", () => {
     }
   });
 
-  it("has a rendered picture and thumbnail on disk for every poster", () => {
-    for (const r of posterResults(x)) {
-      const key = r.id.replace("poster:", "");
-      for (const f of [`${key}.jpg`, `${key}-t.jpg`])
-        expect(existsSync(new URL(`../../public/promo/${f}`, import.meta.url)), f).toBe(true);
+  it("has a rendered picture and thumbnail on disk for every poster (ru/en/ar)", () => {
+    for (const lang of ["ru", "en", "ar"] as const) {
+      const dir = lang === "ru" ? "" : `${lang}/`;
+      for (const r of posterResults({ ...x, lang })) {
+        const key = r.id.replace("poster:", "");
+        for (const f of [`${key}.jpg`, `${key}-t.jpg`])
+          expect(
+            existsSync(new URL(`../../public/promo/${dir}${f}`, import.meta.url)),
+            `${dir}${f}`,
+          ).toBe(true);
+      }
     }
   });
 
@@ -79,9 +85,19 @@ describe("branded promo posters in inline", () => {
       ).toBe(true);
   });
 
-  it("stays empty without a host or outside Russian", () => {
+  it("localises posters for en/ar and stays empty without a host", () => {
     expect(posterResults({ ...x, app: "" })).toEqual([]);
-    expect(posterResults({ ...x, lang: "en" })).toEqual([]);
+    // English and Arabic are served from their own image folder with localised
+    // titles/captions.
+    for (const lang of ["en", "ar"] as const) {
+      const res = posterResults({ ...x, lang });
+      expect(res.length).toBeGreaterThan(0);
+      for (const r of res) {
+        expect(r.type).toBe("photo");
+        if (r.type !== "photo") continue;
+        expect(r.photo_url).toContain(`/promo/${lang}/`);
+      }
+    }
   });
 });
 
