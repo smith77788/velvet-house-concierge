@@ -80,8 +80,7 @@ export function parseScheduleTime(raw: string, now = new Date()): ScheduleParse 
     const back = moscowParts(at);
     if (back.da !== day || back.mo !== month) return { error: FORMAT_HELP };
     // A bare DD.MM already in the past rolls to next year.
-    if (!yy && at.getTime() <= now.getTime())
-      at = fromMoscow(year + 1, month, day, h, mi);
+    if (!yy && at.getTime() <= now.getTime()) at = fromMoscow(year + 1, month, day, h, mi);
   } else {
     return { error: FORMAT_HELP };
   }

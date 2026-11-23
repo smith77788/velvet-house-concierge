@@ -33,11 +33,15 @@ describe("parseScheduleTime", () => {
   });
 
   it("DD.MM HH:MM uses this year", () => {
-    expect(at(parseScheduleTime("25.12 20:00", NOW)).toISOString()).toBe("2026-12-25T17:00:00.000Z");
+    expect(at(parseScheduleTime("25.12 20:00", NOW)).toISOString()).toBe(
+      "2026-12-25T17:00:00.000Z",
+    );
   });
 
   it("a bare DD.MM already past rolls to next year", () => {
-    expect(at(parseScheduleTime("01.01 10:00", NOW)).toISOString()).toBe("2027-01-01T07:00:00.000Z");
+    expect(at(parseScheduleTime("01.01 10:00", NOW)).toISOString()).toBe(
+      "2027-01-01T07:00:00.000Z",
+    );
   });
 
   it("DD.MM.YYYY HH:MM is explicit", () => {
