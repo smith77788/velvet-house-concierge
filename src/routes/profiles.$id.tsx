@@ -526,7 +526,9 @@ function ProfileDetail() {
                 the details scroll, so it is sized to fit the screen height
                 (4:5 photo + thumbnail row ≈ 6rem) and the details sit right
                 beside it instead of across an empty gutter. */}
-            <div className="profile-detail-gallery -mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+            {/* Tablets: the photo is capped to the screen height, so the name and
+                status show without scrolling past a full-width portrait. */}
+            <div className="profile-detail-gallery -mx-5 md:mx-auto md:max-lg:w-[min(100%,calc((100svh-var(--topbar-h)-10rem)*0.8))] lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}
@@ -974,7 +976,7 @@ function ProfileSkeleton() {
           <span className="h-2 w-40 skeleton-luxe" />
         </div>
         <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20">
-          <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] aspect-[4/5] skeleton-luxe" />
+          <div className="-mx-5 md:mx-auto md:max-lg:w-[min(100%,calc((100svh-var(--topbar-h)-10rem)*0.8))] lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] aspect-[4/5] skeleton-luxe" />
           <div className="mt-8 lg:mt-0 lg:flex-1 lg:max-w-[34rem] space-y-4">
             <div className="h-2.5 w-28 skeleton-luxe" />
             <div className="h-12 w-2/3 skeleton-luxe" />
