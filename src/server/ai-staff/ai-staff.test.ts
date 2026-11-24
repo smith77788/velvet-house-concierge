@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  aiStaffAsk,
+  providerDefs,
+  providerOrder,
+  resetProviderState,
+  retryAfterMs,
+} from "./providers";
+import { redactStrict } from "./privacy";
+import { nextIn, parseAiStaffSettings, PROVIDER_CHOICES } from "./settings";
+import {
+  assembleCaption,
+  buildPostPrompt,
+  contentFacts,
+  generateAiPost,
+  rubricById,
+} from "./content";
+
+const settings = (raw: Record<string, string> = {}) => parseAiStaffSettings(raw);
+
+describe("AI employee settings", () => {
+  it("has safe defaults", () => {
+    const s = settings();
+    expect(s.enabled).toBe(true);
+    expect(s.provider).toBe("auto");
+    expect(s.modes.content).toBe("draft");
+    expect(s.modes.reception).toBe("off");
+    expect(s.dailyCalls).toBe(500);
+    expect(s.name).toBe("Ева");
+  });
+
+  it("reads the owner's values and ignores junk", () => {
+    const s = settings({
+      ai_staff_enabled: "0",
+      ai_staff_provider: "groq",
+      ai_staff_daily_calls: "0",
+      ai_staff_gemini_models: "gemini-x, bad model!,",
+      ai_staff_mode_reception: "auto", // not available yet → off
+      ai_staff_tone: "weird",
+    });
+    expect(s.enabled).toBe(false);
+    expect(s.provider).toBe("groq");
+    expect(s.dailyCalls).toBe(0);
+    expect(s.geminiModels).toEqual(["gemini-x"]);
+    expect(s.modes.reception).toBe("off");
+    expect(s.tone).toBe("reserved");
+  });
+
+  it("cycles choices", () => {
+    expect(nextIn(PROVIDER_CHOICES, "claude")).toBe("auto");
+    expect(nextIn(PROVIDER_CHOICES, "auto")).toBe("gemini");
+  });
+});
+
+describe("privacy mask", () => {
+  it("hides cards, wallets, accounts and contacts", () => {
+    const out = redactStrict(
+      "карта 2200 7001 2345 6789, usdt TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE, " +
+        "eth 0x52908400098527886E0F7030069857D2E4169EE7, счёт 40817810099910004312, @ivan_petrov",
+    );
+    expect(out).not.toMatch(/2200|TQn9|0x5290|40817|ivan/);
+    expect(out).toContain("[карта]");
+    expect(out).toContain("[кошелёк]");
+  });
+});
+
+describe("provider routing", () => {
+  beforeEach(() => resetProviderState());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("finds keys in the right variables, reusing the Groq voice key", () => {
+    const defs = providerDefs(settings(), { GEMINI_API_KEY: "g", AI_STT_API_KEY: "q" });
+    const ready = Object.fromEntries(defs.map((d) => [d.id, !!d.key]));
+    expect(ready).toEqual({ gemini: true, groq: true, openrouter: false, claude: false });
+  });
+
+  it("asks the chosen provider first, Claude only when chosen", () => {
+    const env = { GEMINI_API_KEY: "g", GROQ_API_KEY: "q", ANTHROPIC_API_KEY: "a" };
+    const auto = providerOrder("auto", providerDefs(settings(), env)).map((p) => p.id);
+    expect(auto).toEqual(["gemini", "groq"]);
+    const groq = providerOrder("groq", providerDefs(settings(), env)).map((p) => p.id);
+    expect(groq).toEqual(["groq", "gemini"]);
+    const claude = providerOrder("claude", providerDefs(settings(), env)).map((p) => p.id);
+    expect(claude[0]).toBe("claude");
+  });
+
+  it("reads how long a 429 asks to wait", () => {
+    expect(retryAfterMs("12", "")).toBe(12_000);
+    expect(retryAfterMs(null, '{"retryDelay": "41s"}')).toBe(41_000);
+    expect(retryAfterMs(null, "Quota exceeded: GenerateRequestsPerDayPerProject")).toBe(3_600_000);
+    expect(retryAfterMs(null, "")).toBe(30_000);
+  });
+
+  it("is quiet when off, over the limit or without keys", async () => {
+    expect(
+      await aiStaffAsk(
+        { task: "t", system: "s", user: "u" },
+        { settings: settings({ ai_staff_enabled: "0" }) },
+      ),
+    ).toMatchObject({ ok: false, reason: "off" });
+    expect(
+      await aiStaffAsk(
+        { task: "t", system: "s", user: "u" },
+        {
+          settings: settings({ ai_staff_daily_calls: "5" }),
+          usedToday: async () => 5,
+          env: { GEMINI_API_KEY: "g" },
+        },
+      ),
+    ).toMatchObject({ ok: false, reason: "limit" });
+    expect(
+      await aiStaffAsk(
+        { task: "t", system: "s", user: "u" },
+        { settings: settings(), usedToday: async () => 0, env: {} },
+      ),
+    ).toMatchObject({ ok: false, reason: "no_provider" });
+  });
+
+  it("moves to Groq when Gemini answers 429, then remembers the pause", async () => {
+    const hosts: string[] = [];
+    const bodies: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        hosts.push(new URL(url).host);
+        bodies.push(String(init.body));
+        if (url.includes("googleapis"))
+          return new Response('{"error":{"details":[{"retryDelay":"20s"}]}}', { status: 429 });
+        return Response.json({ choices: [{ message: { content: 'ok {"a":1}' } }] });
+      }),
+    );
+    const deps = {
+      settings: settings(),
+      usedToday: async () => 0,
+      env: { GEMINI_API_KEY: "g", GROQ_API_KEY: "q" },
+    };
+    const a = await aiStaffAsk(
+      { task: "t", system: "s", user: "+7 999 123-45-67", json: true },
+      deps,
+    );
+    expect(a).toMatchObject({ ok: true, provider: "groq", json: { a: 1 } });
+    expect(hosts).toEqual(["generativelanguage.googleapis.com", "api.groq.com"]);
+    // The phone never left.
+    expect(bodies.join(" ")).not.toContain("999");
+    hosts.length = 0;
+    await aiStaffAsk({ task: "t", system: "s", user: "u" }, deps);
+    expect(hosts).toEqual(["api.groq.com"]);
+  });
+
+  it("tries the next model when one is retired and fails JSON answers", async () => {
+    const models: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const m = JSON.parse(String(init.body)).model as string;
+        models.push(m);
+        if (m === "old") return new Response("not found", { status: 404 });
+        return Response.json({ choices: [{ message: { content: "prose only" } }] });
+      }),
+    );
+    const a = await aiStaffAsk(
+      { task: "t", system: "s", user: "u", json: true },
+      {
+        settings: settings({ ai_staff_gemini_models: "old,new" }),
+        usedToday: async () => 0,
+        env: { GEMINI_API_KEY: "g" },
+      },
+    );
+    expect(models).toEqual(["old", "new"]);
+    expect(a).toMatchObject({ ok: false, reason: "busy" });
+  });
+});
+
+describe("content manager", () => {
+  it("counts only aggregate facts", () => {
+    const now = new Date("2026-11-24T12:00:00Z");
+    const f = contentFacts(
+      [
+        { city_slug: "moscow", created_at: "2026-11-22T00:00:00Z" },
+        { city_slug: "moscow", created_at: "2026-10-01T00:00:00Z" },
+        { city_slug: "dubai", created_at: null },
+      ],
+      now,
+    );
+    expect(f.published).toBe(3);
+    expect(f.newThisWeek).toBe(1);
+    expect(f.cities[0].count).toBe(2);
+  });
+
+  it("builds a prompt with the owner's rules and the facts", () => {
+    const p = buildPostPrompt({
+      rubric: rubricById("today")!,
+      facts: { published: 12, newThisWeek: 0, cities: [] },
+      settings: settings({ ai_staff_rules: "без слова «эксклюзив»", ai_staff_name: "Ника" }),
+      brand: "Brand",
+    });
+    expect(p.system).toContain("Ника");
+    expect(p.system).toContain("без слова «эксклюзив»");
+    expect(p.user).toContain("Опубликованных анкет: 12");
+  });
+
+  it("assembles escaped HTML and rejects unsafe or linked text", () => {
+    const cap = assembleCaption(
+      {
+        headline: "Вечер <для> двоих",
+        body: "Всё & сразу.",
+        bullets: ["✓ быстро", "тихо"],
+        cta: "Смотрите 👇",
+      },
+      "Brand",
+    )!;
+    expect(cap).toContain("<b>Вечер &lt;для&gt; двоих</b>");
+    expect(cap).toContain("Всё &amp; сразу.");
+    expect(cap).toContain("✓ быстро\n✓ тихо");
+    expect(cap).toContain("Смотрите 👇");
+    expect(cap).toContain("<i>Brand · 18+</i>");
+    expect(assembleCaption({ headline: "Интим досуг", body: "x" }, "B")).toBeNull();
+    expect(assembleCaption({ headline: "Пишите", body: "t.me/someone" }, "B")).toBeNull();
+    expect(assembleCaption({ headline: "", body: "x" }, "B")).toBeNull();
+  });
+
+  it("writes a post with our buttons, retrying a bad answer once", async () => {
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        text: "",
+        json: { headline: "секс" },
+        provider: "gemini",
+        model: "m",
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        text: "",
+        json: {
+          headline: "Планы на вечер?",
+          body: "Кто свободен сегодня — видно сразу.",
+          cta: "Смотреть",
+        },
+        provider: "groq",
+        model: "llama",
+      });
+    const r = await generateAiPost({
+      rubricId: "today",
+      deps: {
+        settings: settings(),
+        facts: { published: 3, newThisWeek: 0, cities: [] },
+        brand: "B",
+        ask,
+      },
+    });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.post.key).toBe("aipost");
+      expect(r.post.buttons.length).toBeGreaterThan(0);
+      expect(r.provider).toBe("groq");
+    }
+  });
+
+  it("explains why it cannot write", async () => {
+    const r = await generateAiPost({
+      rubricId: "today",
+      deps: {
+        settings: settings(),
+        facts: { published: 0, newThisWeek: 0, cities: [] },
+        brand: "B",
+        ask: async () => ({ ok: false, reason: "no_provider" }),
+      },
+    });
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.message).toContain("GEMINI_API_KEY");
+    const off = await generateAiPost({
+      rubricId: "today",
+      deps: {
+        settings: settings({ ai_staff_mode_content: "off" }),
+        facts: { published: 0, newThisWeek: 0, cities: [] },
+        brand: "B",
+      },
+    });
+    expect(off.ok).toBe(false);
+  });
+});

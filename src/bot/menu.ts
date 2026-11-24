@@ -98,6 +98,13 @@ const SETTING_GROUPS = {
       "рекомендациями друзей (/bonus в боте, страница «Привилегии» на сайте). " +
       "Пусто — стандартный текст.",
   },
+  a: {
+    title: "🤖 ИИ-сотрудник: имя, правила, модели",
+    note:
+      "Как ИИ-сотрудник себя называет, правила своими словами (например «в Дубае только " +
+      "ужины», «не обещай свободных на сегодня»), дневной лимит запросов и названия моделей. " +
+      "Ключи моделей задаются в переменных Railway.",
+  },
   p: {
     title: "Цены размещения анкет",
     note:
@@ -133,6 +140,36 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     label: "Инфо-канал",
     hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
+  },
+  ai_staff_name: {
+    label: "Имя",
+    hint: "как ИИ-сотрудник себя называет, например «Ева»",
+    group: "a",
+  },
+  ai_staff_rules: {
+    label: "Правила",
+    hint: "правила своими словами, до 2000 знаков; «-» — без особых правил",
+    group: "a",
+  },
+  ai_staff_daily_calls: {
+    label: "Лимит в день",
+    hint: "сколько запросов к ИИ в день максимум, например 500; 0 — без лимита",
+    group: "a",
+  },
+  ai_staff_gemini_models: {
+    label: "Модели Gemini",
+    hint: "через запятую, по очереди, например «gemini-2.0-flash, gemini-2.5-flash»; «-» — по умолчанию",
+    group: "a",
+  },
+  ai_staff_groq_models: {
+    label: "Модели Groq",
+    hint: "через запятую, например «llama-3.3-70b-versatile»; «-» — по умолчанию",
+    group: "a",
+  },
+  ai_staff_claude_model: {
+    label: "Модель Claude",
+    hint: "например «claude-opus-5-5» или «claude-haiku-5-5»; «-» — по умолчанию",
+    group: "a",
   },
   ...Object.fromEntries(
     LEVELS.map((l) => [
@@ -265,6 +302,7 @@ export function ownerSettingsScreen(webAppUrl = ""): Screen {
     .text("📢 Канал анкет", "m:st:o")
     .row()
     .text("📣 Посты для канала", "cp:list")
+    .text("🤖 ИИ-сотрудник", "as:menu")
     .row()
     .text("📢 Рассылка всем", "bc:new")
     .text("👤 Пользователи", "usr:new")
@@ -470,7 +508,8 @@ async function settingsScreen(group: SettingGroup): Promise<Screen> {
     if (i % 2 === 1) kb.row();
   });
   lines.push("", "Нажмите на поле, чтобы изменить его.");
-  kb.row().text("« Меню", "m:home");
+  if (group === "a") kb.row().text("« ИИ-сотрудник", "as:menu");
+  else kb.row().text("« Меню", "m:home");
   return { text: lines.join("\n"), kb };
 }
 
@@ -867,7 +906,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbolp]))?$/))) {
+      if ((m = action.match(/^st(?::([cbolpa]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }

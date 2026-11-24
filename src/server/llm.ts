@@ -33,17 +33,27 @@ export const DEFAULT_FREE_MODELS = [
   "meta-llama/llama-3.3-70b-instruct:free",
 ];
 
-function config() {
-  const models = env("AI_MODELS")
+function config(source: Record<string, string | undefined> = process.env) {
+  const get = (k: string) => source[k]?.trim() || "";
+  const models = get("AI_MODELS")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
   return {
-    base: (env("AI_BASE_URL") || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
-    key: env("AI_API_KEY"),
+    base: (get("AI_BASE_URL") || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
+    key: get("AI_API_KEY"),
     // With only a key set, fall back to the free defaults.
     models: models.length ? models : DEFAULT_FREE_MODELS,
   };
+}
+
+/** The free provider configured through AI_BASE_URL / AI_API_KEY / AI_MODELS. */
+export function freeLlmConfig(source: Record<string, string | undefined> = process.env): {
+  base: string;
+  key: string;
+  models: string[];
+} {
+  return config(source);
 }
 
 export function llmAvailable(): boolean {

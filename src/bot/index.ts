@@ -61,6 +61,7 @@ import { registerVideoCheck } from "./video-check";
 import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerChannelPosts } from "./channel-posts";
+import { registerAiStaff } from "./ai-staff";
 import { startScheduledPosts } from "./scheduled-posts-run";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
@@ -770,6 +771,8 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   registerInline(bot, WEBAPP_URL, isAdmin);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerChannelPosts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  registerAiStaff(bot, { isAdmin });
+  void import("@/server/ai-staff/journal").then((j) => j.pruneAiActions()).catch(() => {});
   registerBroadcast(bot);
   registerUsers(bot, { webAppUrl: WEBAPP_URL });
   registerMirror(bot);

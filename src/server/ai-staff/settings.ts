@@ -1,0 +1,158 @@
+// The AI employee's settings: what the owner switches and writes in the bot
+// («⚙️ Настройки → 🤖 ИИ-сотрудник»), stored in the ordinary `settings` table so
+// every change is audited and needs no code. Pure parsing lives here; reading
+// goes through getSettings() (cached).
+
+export const AI_STAFF_KEYS = {
+  enabled: "ai_staff_enabled",
+  provider: "ai_staff_provider",
+  geminiModels: "ai_staff_gemini_models",
+  groqModels: "ai_staff_groq_models",
+  claudeModel: "ai_staff_claude_model",
+  dailyCalls: "ai_staff_daily_calls",
+  name: "ai_staff_name",
+  tone: "ai_staff_tone",
+  rules: "ai_staff_rules",
+  emoji: "ai_staff_emoji",
+  modeContent: "ai_staff_mode_content",
+  modeReception: "ai_staff_mode_reception",
+  modeCashier: "ai_staff_mode_cashier",
+  modeCrm: "ai_staff_mode_crm",
+  modeDuty: "ai_staff_mode_duty",
+} as const;
+
+/** Who answers: «auto» tries the free providers in order; a named one goes first. */
+export const PROVIDER_CHOICES = ["auto", "gemini", "groq", "openrouter", "claude"] as const;
+export type ProviderChoice = (typeof PROVIDER_CHOICES)[number];
+
+export const PROVIDER_LABEL: Record<ProviderChoice, string> = {
+  auto: "Авто (бесплатные)",
+  gemini: "Google Gemini (бесплатно)",
+  groq: "Groq · Llama (бесплатно)",
+  openrouter: "OpenRouter (бесплатно)",
+  claude: "Claude (платно)",
+};
+
+/** Off → hints to a manager → drafts to approve → acts on its own. */
+export const ROLE_MODES = ["off", "hints", "draft", "auto"] as const;
+export type RoleMode = (typeof ROLE_MODES)[number];
+export const ROLE_MODE_LABEL: Record<RoleMode, string> = {
+  off: "Выкл",
+  hints: "Подсказки",
+  draft: "Черновик",
+  auto: "Автопилот",
+};
+
+export const ROLES = ["content", "reception", "cashier", "crm", "duty"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_LABEL: Record<Role, string> = {
+  content: "📣 Контент",
+  reception: "💬 Приёмная",
+  cashier: "💳 Касса",
+  crm: "🗂 CRM",
+  duty: "🛎 Дежурный",
+};
+const ROLE_KEY: Record<Role, string> = {
+  content: AI_STAFF_KEYS.modeContent,
+  reception: AI_STAFF_KEYS.modeReception,
+  cashier: AI_STAFF_KEYS.modeCashier,
+  crm: AI_STAFF_KEYS.modeCrm,
+  duty: AI_STAFF_KEYS.modeDuty,
+};
+export const roleKey = (r: Role) => ROLE_KEY[r];
+
+/** The modes each role supports today; the rest arrive with later stages. */
+export const ROLE_AVAILABLE_MODES: Record<Role, readonly RoleMode[]> = {
+  content: ["off", "draft"],
+  reception: ["off"],
+  cashier: ["off"],
+  crm: ["off"],
+  duty: ["off"],
+};
+
+export const TONES = ["reserved", "warm", "business"] as const;
+export type Tone = (typeof TONES)[number];
+export const TONE_LABEL: Record<Tone, string> = {
+  reserved: "сдержанный",
+  warm: "тёплый",
+  business: "деловой",
+};
+export const TONE_PROMPT: Record<Tone, string> = {
+  reserved: "сдержанно и элегантно, без панибратства, коротко",
+  warm: "тепло и дружелюбно, но с достоинством, без фамильярности",
+  business: "по-деловому, чётко и вежливо, без лишних эмоций",
+};
+
+export type AiStaffSettings = {
+  enabled: boolean;
+  provider: ProviderChoice;
+  geminiModels: string[];
+  groqModels: string[];
+  claudeModel: string;
+  /** Requests a day across all providers; 0 = no limit. */
+  dailyCalls: number;
+  name: string;
+  tone: Tone;
+  rules: string;
+  emoji: boolean;
+  modes: Record<Role, RoleMode>;
+};
+
+export const DEFAULT_GEMINI_MODELS = ["gemini-2.0-flash", "gemini-2.5-flash"];
+export const DEFAULT_GROQ_MODELS = ["llama-3.3-70b-versatile"];
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+export const DEFAULT_DAILY_CALLS = 500;
+export const DEFAULT_NAME = "Ева";
+
+const list = (raw: string | undefined, fallback: string[]) => {
+  const v = (raw ?? "")
+    .split(/[,;\n]+/)
+    .map((m) => m.trim())
+    .filter((m) => /^[\w.:/-]{2,80}$/.test(m));
+  return v.length ? v : fallback;
+};
+
+const pick = <T extends string>(raw: string | undefined, allowed: readonly T[], def: T): T => {
+  const v = (raw ?? "").trim().toLowerCase() as T;
+  return allowed.includes(v) ? v : def;
+};
+
+export function parseAiStaffSettings(raw: Record<string, string | undefined>): AiStaffSettings {
+  const modes = Object.fromEntries(
+    ROLES.map((r) => {
+      const def: RoleMode = r === "content" ? "draft" : "off";
+      const m = pick(raw[ROLE_KEY[r]], ROLE_MODES, def);
+      // A mode the role cannot do yet falls back to the safest one it can.
+      return [r, ROLE_AVAILABLE_MODES[r].includes(m) ? m : def];
+    }),
+  ) as Record<Role, RoleMode>;
+  const calls = Number((raw[AI_STAFF_KEYS.dailyCalls] ?? "").trim());
+  return {
+    enabled: (raw[AI_STAFF_KEYS.enabled] ?? "1").trim() !== "0",
+    provider: pick(raw[AI_STAFF_KEYS.provider], PROVIDER_CHOICES, "auto"),
+    geminiModels: list(raw[AI_STAFF_KEYS.geminiModels], DEFAULT_GEMINI_MODELS),
+    groqModels: list(raw[AI_STAFF_KEYS.groqModels], DEFAULT_GROQ_MODELS),
+    claudeModel: list(raw[AI_STAFF_KEYS.claudeModel], [DEFAULT_CLAUDE_MODEL])[0],
+    dailyCalls:
+      Number.isFinite(calls) && calls >= 0 && (raw[AI_STAFF_KEYS.dailyCalls] ?? "").trim() !== ""
+        ? Math.floor(calls)
+        : DEFAULT_DAILY_CALLS,
+    name: (raw[AI_STAFF_KEYS.name] ?? "").trim().slice(0, 40) || DEFAULT_NAME,
+    tone: pick(raw[AI_STAFF_KEYS.tone], TONES, "reserved"),
+    rules: (raw[AI_STAFF_KEYS.rules] ?? "").trim().slice(0, 2000),
+    emoji: (raw[AI_STAFF_KEYS.emoji] ?? "1").trim() !== "0",
+    modes,
+  };
+}
+
+/** The next value in a cycle (for one-tap buttons). */
+export function nextIn<T>(values: readonly T[], current: T): T {
+  const i = values.indexOf(current);
+  return values[(i + 1) % values.length];
+}
+
+export async function readAiStaffSettings(): Promise<AiStaffSettings> {
+  const { getSettings } = await import("../db");
+  const raw = await getSettings().catch(() => ({}) as Record<string, string>);
+  return parseAiStaffSettings(raw);
+}

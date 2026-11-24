@@ -11,6 +11,7 @@ import { generateBackground, imageGenAvailable } from "@/server/image-gen";
 import { deleteSavedPost, getSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
 import { cancelScheduledPost, listScheduledPosts, schedulePost } from "@/server/scheduled-posts";
 import { formatMoscow, parseScheduleTime } from "@/lib/schedule-time";
+import { AI_POST_KEY, AI_RUBRICS, generateAiPost, rubricById } from "@/server/ai-staff/content";
 import {
   CHANNEL_POSTS,
   type ChannelPost as Post,
@@ -35,6 +36,27 @@ import { recordBotError } from "./status";
 export { CHANNEL_POSTS };
 
 const byKey = new Map(CHANNEL_POSTS.map((p) => [p.key, p]));
+
+// The AI employee's latest draft per admin (key AI_POST_KEY): its post, the
+// ready-made post it borrows the picture and buttons from, and what to redo.
+type AiDraft = {
+  post: Post;
+  base: string;
+  rubric: string;
+  topic?: string;
+  headline: string;
+  at: number;
+};
+const aiDrafts = new Map<number, AiDraft>();
+// Admins who chose «✍️ Своя тема» and whose next text is the topic.
+const awaitingTopic = new Map<number, number>();
+const TOPIC_WAIT_MS = 5 * 60_000;
+
+/** A ready-made post by key, or this admin's AI draft. */
+function postOf(uid: number | undefined, key: string): Post | undefined {
+  if (key === AI_POST_KEY) return uid ? aiDrafts.get(uid)?.post : undefined;
+  return byKey.get(key);
+}
 
 /** A guest-facing button → a URL into the bot (Mini App section or a start param). */
 function postMarkup(
@@ -123,7 +145,7 @@ async function readyPicture(webAppUrl: string, key: string): Promise<Buffer | nu
 }
 
 const listScreen = (reach?: Map<string, { shares: number; opens: number }>) => {
-  const kb = new InlineKeyboard();
+  const kb = new InlineKeyboard().text("🤖 Пост от ИИ", "cp:ai").row();
   for (const p of CHANNEL_POSTS) {
     const r = reach?.get(p.key);
     // Show how each post performed (last 30 days) right on its button, so the
@@ -137,7 +159,8 @@ const listScreen = (reach?: Map<string, { shares: number; opens: number }>) => {
   return {
     text:
       "<b>📣 Посты для канала</b>\n\n" +
-      "Готовые брендовые посты. Выберите пост, затем — какой под ним фон: " +
+      "«🤖 Пост от ИИ» — новый текст по рубрике, его можно сохранить кодом или запланировать.\n" +
+      "Ниже — готовые брендовые посты. Выберите пост, затем — какой под ним фон: " +
       "ваше фото, обложка из каталога, ИИ-фон или готовая картинка. Посмотрите превью и опубликуйте." +
       (hasReach ? "\n\n<i>📤 — отправлено в чаты · 👁 — открытий приложения (30 дней).</i>" : ""),
     kb,
@@ -310,7 +333,7 @@ export function registerChannelPosts(
       return next();
     }
     awaitingPhoto.delete(uid!);
-    const post = byKey.get(wait.key);
+    const post = postOf(uid, wait.key);
     if (!post) return;
     const photo = ctx.message.photo.at(-1);
     if (!photo) return;
@@ -323,7 +346,11 @@ export function registerChannelPosts(
               signal: AbortSignal.timeout(20_000),
             }).then((r) => (r.ok ? r.arrayBuffer() : null))
           : null;
-      const jpg = bytes && (await brandedFromPhoto(post.key, Buffer.from(bytes)));
+      const jpg =
+        bytes &&
+        (post.key === AI_POST_KEY
+          ? await photoPoster(Buffer.from(bytes))
+          : await brandedFromPhoto(post.key, Buffer.from(bytes)));
       if (!jpg) return void (await ctx.reply("Не удалось обработать фото. Пришлите другое."));
       await preview(ctx, post, jpg);
     } catch (e) {
@@ -332,10 +359,129 @@ export function registerChannelPosts(
     }
   });
 
+  // ---------- 🤖 posts written by the AI employee ----------
+
+  const rubricScreen = () => {
+    const kb = new InlineKeyboard();
+    AI_RUBRICS.forEach((r, i) => {
+      kb.text(r.label, `cp:ai:${r.id}`);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.row().text("⚙️ ИИ-сотрудник", "as:menu").text("« К постам", "cp:list");
+    return {
+      text:
+        "<b>🤖 Пост от ИИ</b>\n\n" +
+        "Выберите рубрику — ИИ-сотрудник напишет текст в стиле бренда, подберёт картинку и кнопки. " +
+        "Вы увидите превью и решите: опубликовать, сохранить кодом или запланировать.",
+      kb,
+    };
+  };
+
+  async function writeAiPost(
+    ctx: Context,
+    rubric: string,
+    topic?: string,
+    avoid?: string,
+  ): Promise<void> {
+    if (!ctx.from) return;
+    await ctx.replyWithChatAction?.("typing").catch(() => {});
+    const res = await generateAiPost({ rubricId: rubric, topic, avoid });
+    if (!res.ok)
+      return void (await ctx.reply(res.message, keepMessage({ parse_mode: "HTML" as const })));
+    aiDrafts.set(ctx.from.id, {
+      post: res.post,
+      base: res.base,
+      rubric,
+      topic,
+      headline: res.headline,
+      at: Date.now(),
+    });
+    const jpg = (await readyPicture(opts.webAppUrl, res.base)) ?? (await promoCardJpeg(res.base));
+    if (!jpg) return void (await ctx.reply("Не удалось подготовить изображение."));
+    await ctx.reply(
+      `🤖 Черновик от ИИ (${res.provider} · ${res.model}). Проверьте текст перед публикацией.`,
+      keepMessage(),
+    );
+    await preview(
+      ctx,
+      res.post,
+      jpg,
+      new InlineKeyboard()
+        .text("↻ Другой текст", "cp:air")
+        .text("🖼 Фото из анкеты", "cp:aiph")
+        .row()
+        .text("📷 Своё фото", `cp:photo:${AI_POST_KEY}`),
+    );
+  }
+
+  bot.callbackQuery("cp:ai", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (!mayPost(ctx)) return;
+    const s = rubricScreen();
+    await ctx
+      .editMessageText(s.text, { parse_mode: "HTML", reply_markup: s.kb })
+      .catch(() => ctx.reply(s.text, { parse_mode: "HTML", reply_markup: s.kb }));
+  });
+
+  bot.callbackQuery(/^cp:ai:([a-z]{2,12})$/, async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return void (await ctx.answerCallbackQuery());
+    const rubric = rubricById(ctx.match[1]);
+    if (!rubric) return void (await ctx.answerCallbackQuery());
+    if (rubric.id === "own") {
+      await ctx.answerCallbackQuery();
+      awaitingTopic.set(ctx.from.id, Date.now() + TOPIC_WAIT_MS);
+      return void (await ctx.reply(
+        "✍️ О чём написать пост? Одной-двумя фразами, например: «приглашение на выходные в Дубае».",
+        keepMessage(),
+      ));
+    }
+    await ctx.answerCallbackQuery({ text: "Пишу пост…" });
+    await writeAiPost(ctx, rubric.id);
+  });
+
+  // «↻ Другой текст»: the same rubric again, away from the last headline.
+  bot.callbackQuery("cp:air", async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return void (await ctx.answerCallbackQuery());
+    const d = aiDrafts.get(ctx.from.id);
+    if (!d)
+      return void (await ctx.answerCallbackQuery({
+        text: "Черновик устарел — выберите рубрику заново.",
+        show_alert: true,
+      }));
+    await ctx.answerCallbackQuery({ text: "Пишу другой вариант…" });
+    await writeAiPost(ctx, d.rubric, d.topic, d.headline);
+  });
+
+  // The AI text over a real profile cover from the catalogue.
+  bot.callbackQuery("cp:aiph", async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return void (await ctx.answerCallbackQuery());
+    const d = aiDrafts.get(ctx.from.id);
+    if (!d)
+      return void (await ctx.answerCallbackQuery({
+        text: "Черновик устарел — выберите рубрику заново.",
+        show_alert: true,
+      }));
+    await ctx.answerCallbackQuery({ text: "Готовлю…" });
+    const cover = await catalogueCover();
+    const jpg = cover && (await photoPoster(cover.bytes));
+    if (!jpg) return void (await ctx.reply("Нет опубликованных анкет с фото."));
+    await preview(ctx, d.post, jpg, new InlineKeyboard().text("↻ Другой текст", "cp:air"));
+  });
+
+  // The topic for «✍️ Своя тема».
+  bot.on("message:text", async (ctx, next) => {
+    const uid = ctx.from?.id;
+    const until = uid ? awaitingTopic.get(uid) : undefined;
+    if (!until || ctx.chat.type !== "private" || ctx.message.text.startsWith("/")) return next();
+    awaitingTopic.delete(uid!);
+    if (until < Date.now() || !mayPost(ctx)) return next();
+    await writeAiPost(ctx, "own", ctx.message.text.trim().slice(0, 400));
+  });
+
   // Publish the previewed poster, exactly as built, to the channel.
   bot.callbackQuery(/^cp:go:([a-z]{3,20})$/, async (ctx) => {
     if (!mayPost(ctx)) return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
-    const post = byKey.get(ctx.match[1]);
+    const post = postOf(ctx.from?.id, ctx.match[1]);
     const built = ctx.from ? lastBuilt.get(ctx.from.id) : undefined;
     if (!post || !ctx.me) return void (await ctx.answerCallbackQuery());
     if (!built || built.key !== post.key)
@@ -376,7 +522,7 @@ export function registerChannelPosts(
   bot.callbackQuery(/^cp:save:([a-z]{3,20})$/, async (ctx) => {
     if (!mayPost(ctx) || !ctx.from || !ctx.me)
       return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
-    const post = byKey.get(ctx.match[1]);
+    const post = postOf(ctx.from.id, ctx.match[1]);
     const shot = lastFileId.get(ctx.from.id);
     if (!post || !shot || shot.key !== post.key)
       return void (await ctx.answerCallbackQuery({
@@ -412,7 +558,7 @@ export function registerChannelPosts(
   bot.callbackQuery(/^cp:sched:([a-z]{3,20})$/, async (ctx) => {
     if (!mayPost(ctx) || !ctx.from || !ctx.me)
       return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
-    const post = byKey.get(ctx.match[1]);
+    const post = postOf(ctx.from.id, ctx.match[1]);
     const shot = lastFileId.get(ctx.from.id);
     if (!post || !shot || shot.key !== post.key)
       return void (await ctx.answerCallbackQuery({
