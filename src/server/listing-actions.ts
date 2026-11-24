@@ -1,5 +1,11 @@
-import { deleteProfile } from "./db";
-import { escapeHtml as esc } from "./inquiry";
+import { deleteProfile, sql } from "./db";
+import {
+  DECISION_TEXT,
+  PAY_VIA_MANAGER,
+  PRODUCT_NAMES,
+  type PartnerLang,
+} from "@/lib/listing-texts";
+import { escapeHtml as esc, guestLocale } from "./inquiry";
 import { deletePhotoFiles } from "./uploads";
 import { announceProfile, retractOrAlert } from "./channel";
 import { webAppUrl } from "./webapp-url";
@@ -19,19 +25,23 @@ import { quietBody } from "./quiet";
 // Moderation decisions shared by the bot (buttons on admin cards) and the web
 // admin panel, so both behave the same and tell the model/owner the same thing.
 
-export const PRODUCT_LABEL: Record<string, string> = {
-  place30: "Размещение на 30 дней",
-  vip30: "🔒 Закрытый каталог на 30 дней",
-  top1: "Топ на 24 часа",
-  top7: "Топ на 7 дней",
-  top30: "Топ на 30 дней",
-};
+export const PRODUCT_LABEL: Record<string, string> = PRODUCT_NAMES.ru;
 
-export const REJECT_TEXT = {
-  photo: "фото не подходят (нужны настоящие фото модели без откровенных снимков)",
-  text: "описание не подходит (без интим-услуг, цен и контактов)",
-  age: "возраст 18+ не подтверждён документом",
-} as const;
+/**
+ * The language a partner reads the bot in: the CRM's (set language, else their
+ * Telegram's), Russian when unknown. Every bot user is in the CRM.
+ */
+export async function partnerLang(tgUserId: number): Promise<PartnerLang> {
+  try {
+    const [row] = await sql()<{ locale: string | null }[]>`
+      SELECT COALESCE(locale, language_code) AS locale FROM clients WHERE tg_user_id = ${tgUserId}`;
+    return guestLocale(row?.locale);
+  } catch {
+    return "ru";
+  }
+}
+
+export const REJECT_TEXT = DECISION_TEXT.ru.reject;
 export type RejectCode = keyof typeof REJECT_TEXT;
 
 type InlineKb = {
@@ -78,14 +88,30 @@ export async function botSend(chatId: number, text: string, kb?: InlineKb): Prom
 }
 
 /** The owner and the model (one person when a model placed herself). */
-export async function tellParties(l: ListingRow, text: string, kb?: InlineKb): Promise<void> {
+export async function tellParties(
+  l: ListingRow,
+  text: string | ((lang: PartnerLang) => string),
+  kb?: InlineKb | ((lang: PartnerLang) => InlineKb | undefined),
+): Promise<void> {
   const to = new Set<number>();
   if (l.owner_tg_id) to.add(Number(l.owner_tg_id));
   if (l.model_tg_id) to.add(Number(l.model_tg_id));
-  for (const id of to) await botSend(id, text, kb);
+  for (const id of to) {
+    const lang =
+      typeof text === "function" || typeof kb === "function" ? await partnerLang(id) : "ru";
+    await botSend(
+      id,
+      typeof text === "function" ? text(lang) : text,
+      typeof kb === "function" ? kb(lang) : kb,
+    );
+  }
 }
 
-export async function buyKeyboard(id: string, kind: "place" | "top"): Promise<InlineKb> {
+export async function buyKeyboard(
+  id: string,
+  kind: "place" | "top",
+  lang: PartnerLang = "ru",
+): Promise<InlineKb> {
   const [prices, l] = await Promise.all([listingPrices(), getListing(id)]);
   // A profile already in the closed catalogue renews there: the cheaper open
   // placement is not offered, so it never looks like a way to pay less.
@@ -96,14 +122,14 @@ export async function buyKeyboard(id: string, kind: "place" | "top"): Promise<In
     inline_keyboard: [
       ...offered.map((p) => [
         {
-          text: `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
+          text: `${PRODUCT_NAMES[lang][p.id]} · ${prices[p.id]} ⭐`,
           callback_data: `ls:buy:${p.id}:${id}`,
         },
       ]),
       // Many partners have no Stars yet: a manager can take payment another way.
       [
         {
-          text: "💬 Оплатить через менеджера",
+          text: PAY_VIA_MANAGER[lang],
           callback_data: `ls:mgr:${kind === "place" && l?.private ? "vip" : kind}:${id}`,
         },
       ],
@@ -139,10 +165,8 @@ export async function grantListing(
     else void announceProfile(id);
     await tellParties(
       l,
-      closed
-        ? `🔒 Анкета <b>${esc(l.name)}</b> размещена в закрытом каталоге до ${fmtDate(until)}.`
-        : `✅ Анкета <b>${esc(l.name)}</b> опубликована до ${fmtDate(until)}.`,
-      openKb(id),
+      (lang) => DECISION_TEXT[lang].published(esc(l.name), fmtDate(until), closed),
+      (lang) => openKb(id, lang),
     );
     return {
       ok: true,
@@ -154,15 +178,21 @@ export async function grantListing(
   if (l.status !== "published") return { ok: false, message: "Сначала нужно размещение анкеты." };
   const until = new Date(from(l.top_until).getTime() + days * 86_400_000);
   await patchListing(id, { top_until: until, top_at: new Date() });
-  await tellParties(l, `⭐ Анкета <b>${esc(l.name)}</b> в топе до ${fmtDate(until)}.`, openKb(id));
+  await tellParties(
+    l,
+    (lang) => DECISION_TEXT[lang].topUntil(esc(l.name), fmtDate(until)),
+    (lang) => openKb(id, lang),
+  );
   return { ok: true, message: `⭐ В топе до ${fmtDate(until)}` };
 }
 
-function openKb(id: string): InlineKb | undefined {
+function openKb(id: string, lang: PartnerLang = "ru"): InlineKb | undefined {
   const base = webAppUrl();
   return base
     ? {
-        inline_keyboard: [[{ text: "Открыть анкету", web_app: { url: `${base}/profiles/${id}` } }]],
+        inline_keyboard: [
+          [{ text: DECISION_TEXT[lang].openBtn, web_app: { url: `${base}/profiles/${id}` } }],
+        ],
       }
     : undefined;
 }
@@ -201,8 +231,8 @@ export async function approveListing(
     const until = free ? freeUntil : l.listed_until;
     await tellParties(
       l,
-      `✅ Анкета <b>${esc(l.name)}</b> одобрена и опубликована до ${fmtDate(until)}. Управление: /my`,
-      openKb(id),
+      (lang) => DECISION_TEXT[lang].approvedLive(esc(l.name), fmtDate(until)),
+      (lang) => openKb(id, lang),
     );
     return {
       ok: true,
@@ -211,13 +241,13 @@ export async function approveListing(
         : `✅ Одобрено, анкета снова в каталоге до ${fmtDate(until)}`,
     };
   }
-  await tellParties(l, `✅ Анкета <b>${esc(l.name)}</b> одобрена.`);
+  await tellParties(l, (lang) => DECISION_TEXT[lang].approved(esc(l.name)));
   if (l.owner_tg_id) {
+    const lang = await partnerLang(Number(l.owner_tg_id));
     await botSend(
       Number(l.owner_tg_id),
-      "Чтобы анкета появилась в каталоге, оплатите размещение. Звёзды можно купить прямо " +
-        "в окне оплаты Telegram (картой, Apple Pay или Google Pay), это занимает минуту:",
-      await buyKeyboard(id, "place"),
+      DECISION_TEXT[lang].payToShow,
+      await buyKeyboard(id, "place", lang),
     );
   }
   return { ok: true, message: "✅ Одобрено, ждёт оплаты размещения" };
@@ -234,10 +264,8 @@ export async function rejectListing(id: string, code: RejectCode): Promise<Decis
     age_doc_file_id: null,
     status: "draft",
   });
-  await tellParties(
-    l,
-    `Анкета <b>${esc(l.name)}</b> не прошла модерацию: ${REJECT_TEXT[code]}. ` +
-      "Исправьте её в /my (кнопка «Изменить анкету») и отправьте снова.",
+  await tellParties(l, (lang) =>
+    DECISION_TEXT[lang].rejected(esc(l.name), DECISION_TEXT[lang].reject[code]),
   );
   return { ok: true, message: `✖ Отклонено: ${REJECT_TEXT[code]}` };
 }
@@ -277,7 +305,7 @@ export async function resolveReports(id: string, action: ReportAction): Promise<
   await retractOrAlert(id, "deleted");
   await deletePhotoFiles(await deleteProfile(id));
   if (l.owner_tg_id) {
-    await tellParties(l, `Анкета <b>${esc(l.name)}</b> удалена модератором после жалобы.`);
+    await tellParties(l, (lang) => DECISION_TEXT[lang].deletedAfterReport(esc(l.name)));
   }
   return { ok: true, message: "🗑 Анкета удалена" };
 }

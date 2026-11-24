@@ -42,7 +42,15 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     return [];
   };
 
-  const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
+  // Partners whose Telegram is in another language.
+  const LANG: Record<number, string> = { 5000: "en", 5001: "ar" };
+  const user = (id: number) => ({
+    id,
+    is_bot: false,
+    first_name: `u${id}`,
+    username: `u${id}`,
+    language_code: LANG[id],
+  });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
 
   async function text(from: number, t: string) {
@@ -523,5 +531,57 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     } as never);
     expect(seen).toEqual(["ch-refund"]);
     expect(sent(who).slice(before).join("\n")).not.toMatch(/Пришлите текст/);
+  });
+
+  it("walks an English-speaking model through the form in English", async () => {
+    const EN = 5000;
+    await text(EN, "/join");
+    expect(lastText(EN)).toMatch(/Place a profile/);
+    expect(lastText(EN)).toMatch(/Placement for 30 days/);
+    await press(EN, "ls:kind:model");
+    expect(lastText(EN)).toMatch(/Profile placement rules/);
+    await press(EN, "ls:terms");
+    expect(lastText(EN)).toMatch(/Step 1 of 9 · Your name/);
+    await text(EN, "Mia");
+    await text(EN, "twenty");
+    expect(lastText(EN)).toMatch(/as a number/);
+    await text(EN, "25");
+    expect(lastText(EN)).toMatch(/Your city/);
+    expect(buttons(EN)).toContain("ls:city:dubai");
+    await press(EN, "ls:city:dubai");
+    await press(EN, "ls:skip");
+    await text(EN, "English, Arabic");
+    await text(EN, "Message me on whatsapp for rates");
+    expect(lastText(EN)).toMatch(/Please rewrite it/);
+    await text(EN, "I love art galleries, quiet dinners and long walks by the sea.");
+    await photo(EN, "e1");
+    await new Promise((r) => setTimeout(r, 1400));
+    expect(lastText(EN)).toMatch(/Photos: 1/);
+    await press(EN, "ls:photos");
+    await text(EN, "@ab");
+    expect(lastText(EN)).toMatch(/Please check the contacts/);
+    await text(EN, "@mia_dubai");
+    expect(lastText(EN)).toMatch(/Who sees the contacts/);
+    await press(EN, "ls:vis:chat");
+    expect(lastText(EN)).toMatch(/This is how the profile will look/);
+    expect(lastText(EN)).toMatch(/Dubai/);
+    await press(EN, "ls:submit");
+    expect(lastText(EN)).toMatch(/18\+ age confirmation/);
+    await photo(EN, "id-en");
+    expect(lastText(EN)).toMatch(/Document received/);
+    await text(EN, "/my");
+    expect(lastText(EN)).toMatch(/in moderation/);
+    for (const line of sent(EN)) expect(line).not.toMatch(/[А-Яа-яЁё]/);
+  });
+
+  it("speaks Arabic to an Arabic-speaking partner", async () => {
+    const AR = 5001;
+    await text(AR, "/join");
+    expect(lastText(AR)).toMatch(/انشر ملفًا/);
+    await press(AR, "ls:cancel");
+    expect(lastText(AR)).toMatch(/تم الإلغاء/);
+    await text(AR, "/my");
+    expect(lastText(AR)).toMatch(/ليس لديك ملفات/);
+    expect(sent(AR).join("\n")).not.toMatch(/[А-Яа-яЁё]/);
   });
 });

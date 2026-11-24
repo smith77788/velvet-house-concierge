@@ -9,7 +9,7 @@ import {
   type Normalized,
   type ProfileFields,
 } from "@/lib/profile-format";
-import { CITIES, type Availability } from "@/lib/cities";
+import { CITIES, languageLabel, type Availability } from "@/lib/cities";
 import {
   dbAvailable,
   getSettings,
@@ -214,26 +214,88 @@ function scrubImportedFields(fields: ProfileFields): ProfileFields {
 // ---------- rendering ----------
 
 /** The canonical profile card, identical for every profile. */
-export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string {
+const CARD_LABELS = {
+  ru: {
+    noName: "Без имени",
+    city: "город?",
+    height: "Рост",
+    cm: "см",
+    weight: "Вес",
+    kg: "кг",
+    bust: "Грудь",
+    measurements: "Параметры",
+    languages: "Языки",
+    interests: "Интересы",
+    status: "Статус",
+    travel: "Поездки",
+    yes: "да",
+    no: "нет",
+    featured: "⭐ В избранном",
+    availability: AVAILABILITY_RU,
+  },
+  en: {
+    noName: "No name",
+    city: "city?",
+    height: "Height",
+    cm: "cm",
+    weight: "Weight",
+    kg: "kg",
+    bust: "Bust",
+    measurements: "Measurements",
+    languages: "Languages",
+    interests: "Interests",
+    status: "Status",
+    travel: "Travel",
+    yes: "yes",
+    no: "no",
+    featured: "⭐ Featured",
+    availability: { available: "available", limited: "by appointment", unavailable: "busy" },
+  },
+  ar: {
+    noName: "بدون اسم",
+    city: "المدينة؟",
+    height: "الطول",
+    cm: "سم",
+    weight: "الوزن",
+    kg: "كغ",
+    bust: "الصدر",
+    measurements: "المقاسات",
+    languages: "اللغات",
+    interests: "الاهتمامات",
+    status: "الحالة",
+    travel: "السفر",
+    yes: "نعم",
+    no: "لا",
+    featured: "⭐ مميزة",
+    availability: { available: "متاحة", limited: "بموعد مسبق", unavailable: "مشغولة" },
+  },
+} as const;
+
+export function renderProfileCard(
+  p: ProfileFields,
+  bioLimit = Infinity,
+  lang: "ru" | "en" | "ar" = "ru",
+): string {
+  const L = CARD_LABELS[lang];
   const cities = (p.citySlugs?.length ? p.citySlugs : [p.citySlug])
-    .map((slug) => CITIES.find((c) => c.slug === slug)?.ru ?? slug)
+    .map((slug) => CITIES.find((c) => c.slug === slug)?.[lang] ?? slug)
     .filter(Boolean)
     .join(" · ");
   const bio =
     p.bio.length > bioLimit ? p.bio.slice(0, Math.max(0, bioLimit - 1)).trimEnd() + "…" : p.bio;
   return [
-    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(cities || "город?")}`,
+    `<b>${esc(p.name || L.noName)}</b>, ${p.age || "—"} · ${esc(cities || L.city)}`,
     p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
     "",
-    p.heightCm ? `Рост: ${p.heightCm} см` : null,
-    p.weightKg ? `Вес: ${p.weightKg} кг` : null,
-    p.bust ? `Грудь: ${esc(p.bust)}` : null,
-    p.measurements ? `Параметры: ${esc(p.measurements)}` : null,
+    p.heightCm ? `${L.height}: ${p.heightCm} ${L.cm}` : null,
+    p.weightKg ? `${L.weight}: ${p.weightKg} ${L.kg}` : null,
+    p.bust ? `${L.bust}: ${esc(p.bust)}` : null,
+    p.measurements ? `${L.measurements}: ${esc(p.measurements)}` : null,
     ...(p.details ?? []).map((detail) => `${esc(detail.label)}: ${esc(detail.value)}`),
-    `Языки: ${esc(p.languages.join(", ") || "—")}`,
-    p.interests.length ? `Интересы: ${esc(p.interests.join(", "))}` : null,
-    `Статус: ${AVAILABILITY_RU[p.availability]} · Поездки: ${p.travelAvailable ? "да" : "нет"}`,
-    p.featured ? "⭐ В избранном" : null,
+    `${L.languages}: ${esc(p.languages.map((x) => languageLabel(x, lang)).join(", ") || "—")}`,
+    p.interests.length ? `${L.interests}: ${esc(p.interests.join(", "))}` : null,
+    `${L.status}: ${L.availability[p.availability]} · ${L.travel}: ${p.travelAvailable ? L.yes : L.no}`,
+    p.featured ? L.featured : null,
     bio ? `\n${esc(bio)}` : null,
   ]
     .filter((x) => x !== null)

@@ -1,3 +1,4 @@
+import { CONTENT_PROBLEM_TEXT, REACH_TEXT, type PartnerLang } from "@/lib/listing-texts";
 import { EXPLICIT_RE } from "@/lib/explicit-terms";
 import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, getSettings, sql, type OwnerKind } from "./db";
@@ -152,11 +153,16 @@ const CONTACT_RE =
 // the moderator reviews everything else.
 
 /** Why a free text cannot be published, or null when it is fine. */
-export function contentProblem(text: string): string | null {
-  if (EXPLICIT_RE.test(text)) return "откровенные слова (разрешены только нейтральные описания)";
-  if (PRICE_RE.test(text)) return "цены (цены в анкетах не публикуются)";
-  if (CONTACT_RE.test(text))
-    return "контакты или ссылки (их указывают отдельным шагом, в тексте анкеты они не публикуются)";
+export function contentProblem(text: string, lang: PartnerLang = "ru"): string | null {
+  const code = contentProblemCode(text);
+  return code ? CONTENT_PROBLEM_TEXT[lang][code] : null;
+}
+
+/** The kind of problem in a free text, or null when it is fine. */
+export function contentProblemCode(text: string): "explicit" | "price" | "contact" | null {
+  if (EXPLICIT_RE.test(text)) return "explicit";
+  if (PRICE_RE.test(text)) return "price";
+  if (CONTACT_RE.test(text)) return "contact";
   return null;
 }
 
@@ -867,9 +873,9 @@ export async function profileReach(profileId: string, days = 30): Promise<Reach>
 }
 
 /** "За 30 дней: 120 просмотров · 9 интересовались · 3 запроса" or null when empty. */
-export function reachLine(r: Reach, days = 30): string | null {
+export function reachLine(r: Reach, days = 30, lang: PartnerLang = "ru"): string | null {
   if (!r.views && !r.interested && !r.requests) return null;
-  return `За ${days} дней: 👁 ${r.views} просмотров · 💬 ${r.interested} интересовались · 📩 ${r.requests} запросов`;
+  return REACH_TEXT[lang](days, r.views, r.interested, r.requests);
 }
 
 export type PlacementReport = {

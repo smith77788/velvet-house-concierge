@@ -35,12 +35,76 @@ export const VISIBILITY_HINT: Record<ContactVisibility, string> = {
   agency: "Контакты видит только агентство. Клиенты общаются через чат и консьержа.",
 };
 
+type ContactsLang = "ru" | "en" | "ar";
+
+const VISIBILITY_I18N: Record<
+  "en" | "ar",
+  { label: Record<ContactVisibility, string>; hint: Record<ContactVisibility, string> }
+> = {
+  en: {
+    label: {
+      chat: "Only when I decide, in the chat",
+      club: "Private club members",
+      agency: "Only the agency",
+    },
+    hint: {
+      chat: "A client sees the contacts only if the model sends them herself in the anonymous chat.",
+      club: "Members of the paid private club see the contacts on the profile page.",
+      agency: "Only the agency sees the contacts. Clients talk through the chat and the concierge.",
+    },
+  },
+  ar: {
+    label: {
+      chat: "فقط بقراري في المحادثة",
+      club: "لأعضاء النادي الخاص",
+      agency: "للوكالة فقط",
+    },
+    hint: {
+      chat: "يرى العميل جهات الاتصال فقط إذا أرسلتها العارضة بنفسها في المحادثة المجهولة.",
+      club: "يرى أعضاء النادي الخاص المدفوع جهات الاتصال في صفحة الملف.",
+      agency: "لا يرى جهات الاتصال إلا الوكالة. يتواصل العملاء عبر المحادثة والكونسيرج.",
+    },
+  },
+};
+
+export function visibilityLabel(v: ContactVisibility, lang: ContactsLang = "ru"): string {
+  return lang === "ru" ? VISIBILITY_LABEL[v] : VISIBILITY_I18N[lang].label[v];
+}
+
+export function visibilityHint(v: ContactVisibility, lang: ContactsLang = "ru"): string {
+  return lang === "ru" ? VISIBILITY_HINT[v] : VISIBILITY_I18N[lang].hint[v];
+}
+
 export const EMPTY_CONTACTS: ProfileContacts = { telegram: "", phone: "", whatsapp: "", other: "" };
 
 export const OTHER_MAX = 120;
 
-const TG_HINT = "имя пользователя Telegram: 5–32 латинских символа, например @alina_m";
-const PHONE_HINT = "номер с кодом страны, 10–15 цифр, например +7 999 123-45-67";
+const HINTS: Record<
+  ContactsLang,
+  { tg: string; phone: string; phoneField: string; other: string; otherLen: (n: number) => string }
+> = {
+  ru: {
+    tg: "имя пользователя Telegram: 5–32 латинских символа, например @alina_m",
+    phone: "номер с кодом страны, 10–15 цифр, например +7 999 123-45-67",
+    phoneField: "Телефон",
+    other: "Другое",
+    otherLen: (n) => `не длиннее ${n} символов`,
+  },
+  en: {
+    tg: "a Telegram username: 5–32 Latin characters, for example @alina_m",
+    phone: "a number with the country code, 10–15 digits, for example +971 50 123 4567",
+    phoneField: "Phone",
+    other: "Other",
+    otherLen: (n) => `at most ${n} characters`,
+  },
+  ar: {
+    tg: "اسم مستخدم Telegram: من 5 إلى 32 حرفًا لاتينيًا، مثل @alina_m",
+    phone: "رقم مع رمز الدولة، من 10 إلى 15 رقمًا، مثل +971 50 123 4567",
+    phoneField: "الهاتف",
+    other: "أخرى",
+    otherLen: (n) => `بحد أقصى ${n} حرفًا`,
+  },
+};
 
 /** "@Alina_x", "t.me/alina_x", "https://t.me/alina_x" → "alina_x" (no @), or null. */
 export function normalizeTelegram(raw: string): string | null {
@@ -72,29 +136,33 @@ export function normalizePhone(raw: string): string | null {
 export type ContactsCheck = { contacts: ProfileContacts; errors: string[] };
 
 /** Validate and normalise contacts entered field by field (admin form, web). */
-export function checkContacts(input: Partial<ProfileContacts>): ContactsCheck {
+export function checkContacts(
+  input: Partial<ProfileContacts>,
+  lang: ContactsLang = "ru",
+): ContactsCheck {
+  const H = HINTS[lang];
   const errors: string[] = [];
   const out: ProfileContacts = { ...EMPTY_CONTACTS };
   const tg = (input.telegram ?? "").trim();
   if (tg) {
     const v = normalizeTelegram(tg);
     if (v) out.telegram = v;
-    else errors.push(`Telegram: ${TG_HINT}`);
+    else errors.push(`Telegram: ${H.tg}`);
   }
   const phone = (input.phone ?? "").trim();
   if (phone) {
     const v = normalizePhone(phone);
     if (v) out.phone = v;
-    else errors.push(`Телефон: ${PHONE_HINT}`);
+    else errors.push(`${H.phoneField}: ${H.phone}`);
   }
   const wa = (input.whatsapp ?? "").trim();
   if (wa) {
     const v = normalizePhone(wa);
     if (v) out.whatsapp = v;
-    else errors.push(`WhatsApp: ${PHONE_HINT}`);
+    else errors.push(`WhatsApp: ${H.phone}`);
   }
   const other = (input.other ?? "").trim().replace(/\s+/g, " ");
-  if (other.length > OTHER_MAX) errors.push(`Другое: не длиннее ${OTHER_MAX} символов`);
+  if (other.length > OTHER_MAX) errors.push(`${H.other}: ${H.otherLen(OTHER_MAX)}`);
   else out.other = other;
   return { contacts: out, errors };
 }
@@ -109,7 +177,8 @@ export function hasContacts(c: ProfileContacts | null | undefined): boolean {
  * A phone marked with "whatsapp"/"wa"/"ватсап" goes to WhatsApp; anything
  * unrecognised is kept as "other" (an error if it is too long).
  */
-export function parseContactsText(text: string): ContactsCheck {
+export function parseContactsText(text: string, lang: ContactsLang = "ru"): ContactsCheck {
+  const H = HINTS[lang];
   const parts = text
     .split(/[\n,;]+/)
     .map((x) => x.trim())
@@ -135,23 +204,24 @@ export function parseContactsText(text: string): ContactsCheck {
     else if (tg && !out.telegram && /^@|t\.me\//i.test(raw)) out.telegram = tg;
     // Something that was meant as a handle or a number but is not a valid one
     // is an error, not "other": a typo must not be saved as a contact.
-    else if (tgMarked && !tg) errors.push(`«${raw}»: ${TG_HINT}`);
+    else if (tgMarked && !tg) errors.push(`«${raw}»: ${H.tg}`);
     else if (/^\+?[\d\s().-]{5,}$/.test(value) || (waMarked && !phone))
-      errors.push(`«${raw}»: ${PHONE_HINT}`);
+      errors.push(`«${raw}»: ${H.phone}`);
     else other.push(raw);
   }
   out.other = other.join(", ");
-  const r = checkContacts(out);
+  const r = checkContacts(out, lang);
   return { contacts: r.contacts, errors: [...errors, ...r.errors] };
 }
 
 /** Human-readable lines ("Telegram: @alina_m"); empty fields skipped. */
-export function contactLines(c: ProfileContacts): string[] {
+export function contactLines(c: ProfileContacts, lang: ContactsLang = "ru"): string[] {
+  const H = HINTS[lang];
   const lines: string[] = [];
   if (c.telegram) lines.push(`Telegram: @${c.telegram}`);
-  if (c.phone) lines.push(`Телефон: ${c.phone}`);
+  if (c.phone) lines.push(`${H.phoneField}: ${c.phone}`);
   if (c.whatsapp) lines.push(`WhatsApp: ${c.whatsapp}`);
-  if (c.other) lines.push(`Другое: ${c.other}`);
+  if (c.other) lines.push(`${H.other}: ${c.other}`);
   return lines;
 }
 
