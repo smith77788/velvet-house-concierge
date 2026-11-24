@@ -109,6 +109,7 @@ const recent = new Map<ProviderId, number[]>();
 export function resetProviderState(): void {
   cooldownUntil.clear();
   recent.clear();
+  discovered.clear();
 }
 
 export function coolingDown(key: string, now = Date.now()): number {
@@ -151,8 +152,13 @@ type CallFail = {
   /** what to put on cooldown and for how long */
   cool?: { scope: "provider" | "model"; ms: number };
   refused?: boolean;
+  /** Why it failed, for an honest message to the owner. */
+  kind?: FailKind;
   error: string;
 };
+
+/** quota: 429 · down: 5xx/network/timeout · auth: key refused · model: no such model. */
+export type FailKind = "quota" | "down" | "auth" | "model";
 
 type CallInput = { system: string; user: string; json: boolean; timeoutMs: number };
 
@@ -190,6 +196,7 @@ async function callOpenAiCompatible(
     return {
       ok: false,
       cool: { scope: "provider", ms: 15_000 },
+      kind: "down",
       error: e instanceof Error ? e.name : "network",
     };
   }
@@ -199,21 +206,29 @@ async function callOpenAiCompatible(
       return {
         ok: false,
         cool: { scope: "provider", ms: retryAfterMs(res.headers.get("retry-after"), body) },
+        kind: "quota",
         error: "HTTP 429",
       };
     if (res.status === 401 || res.status === 403)
       return {
         ok: false,
         cool: { scope: "provider", ms: 10 * 60_000 },
-        error: `HTTP ${res.status} (ключ)`,
+        kind: "auth",
+        error: `HTTP ${res.status} (ключ не принят)`,
       };
     if (res.status === 404 || res.status === 400)
       return {
         ok: false,
         cool: { scope: "model", ms: 60 * 60_000 },
-        error: `HTTP ${res.status} (модель)`,
+        kind: "model",
+        error: `модель «${model}» недоступна (HTTP ${res.status})`,
       };
-    return { ok: false, cool: { scope: "provider", ms: 15_000 }, error: `HTTP ${res.status}` };
+    return {
+      ok: false,
+      cool: { scope: "provider", ms: 15_000 },
+      kind: "down",
+      error: `HTTP ${res.status}`,
+    };
   }
   const body = (await res.json().catch(() => null)) as {
     choices?: { message?: { content?: string } }[];
@@ -253,6 +268,7 @@ async function callClaude(
       return {
         ok: false,
         cool: { scope: "provider", ms: retryAfterMs(ra, "") },
+        kind: "quota",
         error: "HTTP 429",
       };
     }
@@ -260,22 +276,100 @@ async function callClaude(
       return {
         ok: false,
         cool: { scope: "provider", ms: 10 * 60_000 },
+        kind: "auth",
         error: "ключ Claude не принят",
       };
     if (e instanceof Anthropic.NotFoundError || e instanceof Anthropic.BadRequestError)
       return {
         ok: false,
         cool: { scope: "model", ms: 60 * 60_000 },
+        kind: "model",
         error: `модель: ${String(error.message ?? "ошибка").slice(0, 120)}`,
       };
     if (e instanceof Anthropic.APIError)
       return {
         ok: false,
         cool: { scope: "provider", ms: 15_000 },
+        kind: "down",
         error: `HTTP ${String(error.status ?? "?")}`,
       };
-    return { ok: false, cool: { scope: "provider", ms: 15_000 }, error: "сеть" };
+    return { ok: false, cool: { scope: "provider", ms: 15_000 }, kind: "down", error: "сеть" };
   }
+}
+
+// ---------- finding a model that exists ----------
+
+// Providers retire model names (Gemini 2.0 Flash was shut down on 1 June 2026;
+// 2.5 is closed to new projects). When every configured name answers «no such
+// model», the provider's own model list (GET /models, same key) is read and
+// the best text model on it is used, so a retired default never stops the bot.
+
+const discovered = new Map<ProviderId, { models: string[]; at: number }>();
+const DISCOVERY_TTL_MS = 6 * 60 * 60_000;
+
+/** Best text models first, from a provider's /models list. Pure. */
+export function rankModels(provider: ProviderId, ids: string[]): string[] {
+  const clean = [...new Set(ids.map((id) => id.replace(/^models\//, "").trim()).filter(Boolean))];
+  const version = (id: string) => {
+    const m = id.match(/(\d+(?:\.\d+)?)/);
+    return m ? Number(m[1]) : 0;
+  };
+  if (provider === "gemini") {
+    return clean
+      .filter((id) => /^gemini-/.test(id) && /flash/.test(id))
+      .filter(
+        (id) => !/image|tts|audio|live|embed|vision|exp|thinking|computer|robotics|native/.test(id),
+      )
+      .sort((a, b) => {
+        // Stable named versions before previews and «latest» aliases, newest first, full before lite.
+        const rank = (id: string) => (/preview/.test(id) ? 2 : /latest/.test(id) ? 1 : 0);
+        return (
+          rank(a) - rank(b) ||
+          version(b) - version(a) ||
+          Number(/lite/.test(a)) - Number(/lite/.test(b)) ||
+          a.localeCompare(b)
+        );
+      })
+      .slice(0, 4);
+  }
+  return clean
+    .filter((id) => !/whisper|guard|tts|speech|embed|prompt|vision|compound|audio/i.test(id))
+    .sort((a, b) => {
+      const score = (id: string) =>
+        (/versatile|70b|120b|maverick/i.test(id) ? 2 : 0) +
+        (/llama|qwen|gpt-oss|kimi/i.test(id) ? 1 : 0);
+      return score(b) - score(a) || a.localeCompare(b);
+    })
+    .slice(0, 4);
+}
+
+async function discoverModels(p: ProviderDef): Promise<string[]> {
+  const hit = discovered.get(p.id);
+  if (hit && Date.now() - hit.at < DISCOVERY_TTL_MS) return hit.models;
+  let models: string[] = [];
+  try {
+    const res = await fetch(`${p.base.replace(/\/+$/, "")}/models`, {
+      headers: { authorization: `Bearer ${p.key}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        data?: { id?: string }[];
+        models?: { name?: string }[];
+      } | null;
+      const ids = [
+        ...(body?.data ?? []).map((m) => m.id ?? ""),
+        ...(body?.models ?? []).map((m) => m.name ?? ""),
+      ];
+      models = rankModels(p.id, ids);
+    } else {
+      console.warn(`[ai-staff] ${p.id} /models: HTTP ${res.status}`);
+    }
+  } catch (e) {
+    console.warn(`[ai-staff] ${p.id} /models:`, e instanceof Error ? e.message : e);
+  }
+  discovered.set(p.id, { models, at: Date.now() });
+  return models;
 }
 
 // ---------- the door ----------
@@ -302,7 +396,8 @@ export type AiAnswer =
     }
   | {
       ok: false;
-      reason: "off" | "limit" | "no_provider" | "busy" | "refused";
+      /** busy: quota or outage, try later · auth: a key was refused · model: no usable model name */
+      reason: "off" | "limit" | "no_provider" | "busy" | "refused" | "auth" | "model";
       detail?: string;
     };
 
@@ -338,6 +433,7 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
   };
   let lastError = "";
   let refused = false;
+  const kinds = new Set<FailKind>();
   const deadline = Date.now() + (req.background ? BG_WAIT_MS : 0);
 
   for (const p of order) {
@@ -349,9 +445,18 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
       wait = slotWait(p);
       if (wait > 0) continue;
     }
-    for (const model of p.models) {
+    const tried = new Set<string>();
+    let providerFailed = false;
+    const attempt = async (model: string): Promise<AiAnswer | "next"> => {
       const modelKey = `${p.id}:${model}`;
-      if (coolingDown(modelKey) || coolingDown(p.id)) continue;
+      if (tried.has(model) || coolingDown(p.id)) return "next";
+      if (coolingDown(modelKey)) {
+        // Known missing from an earlier try within the hour.
+        kinds.add("model");
+        lastError ||= `${p.label}: модель «${model}» недоступна`;
+        return "next";
+      }
+      tried.add(model);
       takeSlot(p);
       const started = Date.now();
       const r =
@@ -373,21 +478,50 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
       if (r.ok && good) return { ok: true, text: r.text, json, provider: p.id, model };
       if (!r.ok) {
         lastError = `${p.label}: ${r.error}`;
+        kinds.add(r.kind ?? "down");
         if (r.refused) {
           // A refusal is an answer: it is not passed on to a less careful model.
           refused = true;
-          break;
+          providerFailed = true;
+          return "next";
         }
         if (r.cool) coolDown(r.cool.scope === "model" ? modelKey : p.id, r.cool.ms);
-        if (r.cool?.scope === "provider") break;
+        if (r.cool?.scope === "provider") providerFailed = true;
       } else {
         lastError = `${p.label}: нет JSON в ответе`;
+        kinds.add("down");
+      }
+      return "next";
+    };
+    for (const model of p.models) {
+      const a = await attempt(model);
+      if (a !== "next") return a;
+      if (providerFailed) break;
+    }
+    // Every configured name is unknown to the provider: use one it lists.
+    const allMissing =
+      p.id !== "claude" && !providerFailed && p.models.every((m) => coolingDown(`${p.id}:${m}`));
+    if (allMissing) {
+      const found = await discoverModels(p);
+      if (!found.length)
+        lastError = `${p.label}: ни одна модель из настроек не найдена, список моделей ключа пуст`;
+      for (const model of found.slice(0, 3)) {
+        if (slotWait(p) > 0) break;
+        const a = await attempt(model);
+        if (a !== "next") return a;
+        if (providerFailed) break;
       }
     }
     if (refused) break;
   }
   if (refused) return { ok: false, reason: "refused" };
-  return { ok: false, reason: "busy", detail: lastError || "все провайдеры на паузе" };
+  // «Try later» only when later can help: a quota or an outage. A refused key or
+  // a missing model is a setting to fix and is named as such.
+  const detail = lastError || "все провайдеры на паузе";
+  if (!kinds.size || kinds.has("quota") || kinds.has("down"))
+    return { ok: false, reason: "busy", detail };
+  if (kinds.has("auth")) return { ok: false, reason: "auth", detail };
+  return { ok: false, reason: "model", detail };
 }
 
 /** Provider rows for the settings screen: name, key present, paused for how long. */

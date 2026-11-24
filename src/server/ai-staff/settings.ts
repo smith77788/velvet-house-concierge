@@ -98,7 +98,13 @@ export type AiStaffSettings = {
   modes: Record<Role, RoleMode>;
 };
 
-export const DEFAULT_GEMINI_MODELS = ["gemini-2.0-flash", "gemini-2.5-flash"];
+// Gemini 2.0 Flash was shut down on 1 June 2026 and 2.5 is closed to new
+// projects; if these go too, the provider's own model list is consulted.
+export const DEFAULT_GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
+];
 export const DEFAULT_GROQ_MODELS = ["llama-3.3-70b-versatile"];
 export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 export const DEFAULT_DAILY_CALLS = 500;

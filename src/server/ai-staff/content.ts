@@ -219,6 +219,15 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
         "Не подключена ни одна модель. Добавьте в переменные Railway бесплатный ключ " +
         "GEMINI_API_KEY (aistudio.google.com/apikey) или GROQ_API_KEY (console.groq.com/keys)."
       );
+    case "auth":
+      return `Ключ модели не принят: проверьте его в переменных Railway.${a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : ""}`;
+    case "model":
+      return (
+        "Модель недоступна: такого названия у провайдера нет или оно снято с обслуживания. " +
+        "Проверьте названия моделей в «🤖 ИИ-сотрудник → ✍️ Имя, правила, лимит, модели» " +
+        "(«-» вернёт значения по умолчанию)." +
+        (a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : "")
+      );
     case "refused":
       return "Модель отказалась писать такой пост. Попробуйте другую рубрику или тему.";
     default:

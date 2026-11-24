@@ -3,6 +3,7 @@ import {
   aiStaffAsk,
   providerDefs,
   providerOrder,
+  rankModels,
   resetProviderState,
   retryAfterMs,
 } from "./providers";
@@ -168,6 +169,109 @@ describe("provider routing", () => {
     );
     expect(models).toEqual(["old", "new"]);
     expect(a).toMatchObject({ ok: false, reason: "busy" });
+  });
+});
+
+describe("retired model names", () => {
+  beforeEach(() => resetProviderState());
+  afterEach(() => vi.unstubAllGlobals());
+  const deps = (raw: Record<string, string> = {}) => ({
+    settings: settings(raw),
+    usedToday: async () => 0,
+    env: { GEMINI_API_KEY: "g" },
+  });
+
+  it("ranks the provider's own list: stable newest full Flash first", () => {
+    expect(
+      rankModels("gemini", [
+        "models/gemini-2.5-flash",
+        "models/gemini-3.8-flash",
+        "models/gemini-3.5-flash-lite",
+        "models/gemini-3.9-flash-preview",
+        "models/gemini-flash-latest",
+        "models/gemini-3.8-flash-image",
+        "models/text-embedding-004",
+        "models/gemini-4-argon",
+      ]),
+    ).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-flash-latest",
+    ]);
+    expect(
+      rankModels("groq", [
+        "whisper-large-v3",
+        "llama-3.1-8b-instant",
+        "llama-3.3-70b-versatile",
+      ])[0],
+    ).toBe("llama-3.3-70b-versatile");
+  });
+
+  it("finds a working model in the key's list when every configured name is gone", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/models")) {
+          calls.push("list");
+          return Response.json({
+            data: [{ id: "models/gemini-3.9-flash" }, { id: "models/gemini-2.0-flash" }],
+          });
+        }
+        const m = JSON.parse(String(init?.body)).model as string;
+        calls.push(m);
+        if (m !== "gemini-3.9-flash") return new Response("not found", { status: 404 });
+        return Response.json({ choices: [{ message: { content: "Привет" } }] });
+      }),
+    );
+    const a = await aiStaffAsk(
+      { task: "t", system: "s", user: "u" },
+      deps({ ai_staff_gemini_models: "gemini-2.0-flash" }),
+    );
+    expect(a).toMatchObject({ ok: true, model: "gemini-3.9-flash" });
+    expect(calls).toEqual(["gemini-2.0-flash", "list", "gemini-3.9-flash"]);
+    // Next time the retired name is skipped without a request.
+    calls.length = 0;
+    await aiStaffAsk(
+      { task: "t", system: "s", user: "u" },
+      deps({ ai_staff_gemini_models: "gemini-2.0-flash" }),
+    );
+    expect(calls).toEqual(["gemini-3.9-flash"]);
+  });
+
+  it("says «model unavailable», not «busy», for a 404 with nothing to fall back to", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/models") ? Response.json({ data: [] }) : new Response("nf", { status: 404 }),
+      ),
+    );
+    const a = await aiStaffAsk(
+      { task: "t", system: "s", user: "u" },
+      deps({ ai_staff_gemini_models: "nope" }),
+    );
+    expect(a).toMatchObject({ ok: false, reason: "model" });
+  });
+
+  it("says «key refused» for 401/403 and «busy» only for quota", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("denied", { status: 403 })),
+    );
+    expect(await aiStaffAsk({ task: "t", system: "s", user: "u" }, deps())).toMatchObject({
+      ok: false,
+      reason: "auth",
+    });
+    resetProviderState();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("slow down", { status: 429 })),
+    );
+    expect(await aiStaffAsk({ task: "t", system: "s", user: "u" }, deps())).toMatchObject({
+      ok: false,
+      reason: "busy",
+    });
   });
 });
 

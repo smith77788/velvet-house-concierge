@@ -158,7 +158,7 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   },
   ai_staff_gemini_models: {
     label: "Модели Gemini",
-    hint: "через запятую, по очереди, например «gemini-2.0-flash, gemini-2.5-flash»; «-» — по умолчанию",
+    hint: "через запятую, по очереди, например «gemini-3.8-flash, gemini-3.5-flash-lite»; «-» — по умолчанию",
     group: "a",
   },
   ai_staff_groq_models: {
