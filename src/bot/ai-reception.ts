@@ -13,11 +13,16 @@ import {
   moveStage,
   receptionTurn,
   saveState,
+  missingFields,
+  paymentMessage,
+  quoteFor,
   type Booking,
   type Catalogue,
+  type Quote,
   type ReceptionState,
 } from "@/server/ai-staff/reception";
 import { readAiStaffSettings, type AiStaffSettings } from "@/server/ai-staff/settings";
+import { formatAmount, priceGuideOf } from "@/lib/price-guide";
 import { adminIdsWith, hasPerm } from "@/server/telegram-auth";
 import { recordBotError } from "./status";
 
@@ -97,9 +102,46 @@ async function catalogue(): Promise<{ list: Catalogue; ids: Map<string, string> 
   const ids = new Map<string, string>();
   for (const p of profiles) ids.set(p.name.trim().toLowerCase(), p.id);
   return {
-    list: profiles.map((p) => ({ name: p.name, city: cityName(p.city_slug, "ru") })),
+    list: profiles.map((p) => ({
+      id: p.id,
+      name: p.name,
+      city: cityName(p.city_slug, "ru"),
+      price: priceGuideOf(p.price_from, p.price_currency, p.price_unit),
+    })),
     ids,
   };
+}
+
+/** The cashier's message for a guest: booking, price by the profile's guide, details. */
+async function paymentFor(
+  b: Booking,
+  s: AiStaffSettings,
+  lang: "ru" | "en",
+): Promise<{ text: string; quote: Quote | null }> {
+  const cat = await catalogue();
+  const quote = quoteFor(cat.list, b, s.depositPercent);
+  return { text: paymentMessage(b, quote, s.payDetails, lang), quote };
+}
+
+const quoteLine = (q: Quote | null) =>
+  q
+    ? `Сумма: ${formatAmount({ from: q.total, currency: q.guide.currency })}` +
+      (q.deposit
+        ? `, предоплата ${formatAmount({ from: q.deposit, currency: q.guide.currency })}`
+        : "")
+    : "Сумма не рассчитана (у анкеты нет цены или длительность неясна) — уточните гостю.";
+
+// One AI turn per guest at a time: two quick messages must not get two answers
+// built from the same state.
+const turns = new Map<string, Promise<void>>();
+function serial(clientId: string, job: () => Promise<void>): Promise<void> {
+  const prev = turns.get(clientId) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(job);
+  turns.set(clientId, run);
+  void run.finally(() => {
+    if (turns.get(clientId) === run) turns.delete(clientId);
+  });
+  return run;
 }
 
 async function toManagers(
@@ -201,7 +243,15 @@ const draftKb = (clientId: string) =>
  * One guest message for the AI. `fallbackAck` is relay.ts's usual
  * «передано консьержу», used when the AI could not answer on autopilot.
  */
-export async function runReception(
+export function runReception(
+  api: Api,
+  input: Parameters<typeof receptionTurnFor>[1],
+  fallbackAck: () => void,
+): Promise<void> {
+  return serial(input.clientId, () => receptionTurnFor(api, input, fallbackAck));
+}
+
+async function receptionTurnFor(
   api: Api,
   input: {
     clientId: string;
@@ -252,6 +302,9 @@ export async function runReception(
     brand,
     catalogue: cat.list,
     transcript,
+    quote: missingFields(state.booking).length
+      ? null
+      : quoteFor(cat.list, state.booking, settings.depositPercent),
   });
   if (!turn.ok) {
     if (plan === "auto") fallbackAck();
@@ -290,19 +343,20 @@ export async function runReception(
 
   if (step.fileLead) {
     const cashier = settings.modes.cashier;
+    const pay = await paymentFor(next.booking, settings, en(guest) ? "en" : "ru");
     if (cashier === "auto" && settings.payDetails && plan === "auto") {
-      if (await toGuest(api, clientId, guest.id, settings.payDetails))
+      if (await toGuest(api, clientId, guest.id, pay.text))
         next = { ...next, stage: "await_payment" };
       await toManagers(
         api,
-        `💳 ${who}: заявка оформлена, реквизиты отправлены. Ждём подтверждение оплаты.`,
+        `💳 ${who}: заявка оформлена, реквизиты отправлены. ${esc(quoteLine(pay.quote))}. Ждём подтверждение оплаты.`,
         undefined,
-        true,
+        !!pay.quote,
       );
     } else if (cashier !== "off" && settings.payDetails) {
       await toManagers(
         api,
-        `💳 ${who}: заявка оформлена. Отправить реквизиты для предоплаты?`,
+        `💳 ${who}: заявка оформлена. ${esc(quoteLine(pay.quote))}.\nОтправить гостю сумму и реквизиты?`,
         new InlineKeyboard().text("💳 Отправить реквизиты", `rc:pay:${clientId}`),
       );
     }
@@ -351,7 +405,9 @@ export function registerAiReception(bot: Bot): void {
       }));
     if (!(await moveStage(clientId, ["booked", "collect"], "await_payment")))
       return void (await ctx.answerCallbackQuery({ text: "Реквизиты уже отправлены." }));
-    const r = await sendToClient(clientId, s.payDetails, AI_AUTHOR);
+    const st = await loadState(clientId);
+    const pay = await paymentFor(st.booking, s, "ru");
+    const r = await sendToClient(clientId, pay.text, AI_AUTHOR);
     await ctx.answerCallbackQuery({
       text: r.ok ? "Реквизиты отправлены" : (r.reason ?? "Не доставлено"),
     });

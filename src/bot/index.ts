@@ -64,6 +64,7 @@ import { registerChannelPosts } from "./channel-posts";
 import { registerAiStaff } from "./ai-staff";
 import { registerAiContent, startAiContent } from "./ai-content-run";
 import { registerAiReception } from "./ai-reception";
+import { startAiDuty } from "./ai-duty-run";
 import { startScheduledPosts } from "./scheduled-posts-run";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
@@ -1203,6 +1204,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     startRepeatReminders(bot.api);
     startScheduledPosts(bot.api);
     startAiContent(bot.api, WEBAPP_URL);
+    startAiDuty(bot.api);
   }
 
   // Without a database there is no dialog archive: plain text from non-admins

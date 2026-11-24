@@ -113,14 +113,17 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
           : s.modes.cashier === "auto"
             ? "реквизиты уходят гостю сразу после заявки"
             : "реквизиты отправляет менеджер кнопкой") +
-      ". Оплату всегда подтверждает человек.",
+      ". Чек от гостя проверяет человек.",
+    "<b>Дежурный</b>: " +
+      (s.modes.duty === "auto"
+        ? "напоминает замолчавшим гостям, торопит неподтверждённые заявки, утром присылает отчёт"
+        : "выключен"),
   );
 
-  const kb = new InlineKeyboard()
-    .text(s.enabled ? "⏻ Выключить всё" : "⏻ Включить", "as:on")
-    .row()
-    .text(`🧠 Мозг: ${PROVIDER_LABEL[s.provider]}`, "as:prov")
-    .row();
+  const autonomous = ROLES.every((r) => s.modes[r] === "auto") && s.enabled;
+  const kb = new InlineKeyboard().text(s.enabled ? "⏻ Выключить всё" : "⏻ Включить", "as:on").row();
+  if (!autonomous) kb.text("🚀 Полная автономия: всё на автопилот", "as:full").row();
+  kb.text(`🧠 Мозг: ${PROVIDER_LABEL[s.provider]}`, "as:prov").row();
   for (const r of ROLES) {
     if (ROLE_AVAILABLE_MODES[r].length < 2) continue;
     kb.text(`${ROLE_LABEL[r]}: ${ROLE_MODE_LABEL[s.modes[r]]}`, `as:role:${r}`).row();
@@ -200,6 +203,42 @@ export function registerAiStaff(bot: Bot, opts: { isAdmin: (id?: number) => bool
     if (!may(ctx)) return void (await ctx.answerCallbackQuery());
     const s = await readAiStaffSettings();
     await change(ctx, AI_STAFF_KEYS.emoji, s.emoji ? "0" : "1", "эмодзи");
+  });
+
+  // One tap: every role on autopilot (each change is audited; roles can be
+  // turned back one by one).
+  bot.callbackQuery("as:full", async (ctx) => {
+    if (!may(ctx)) return void (await ctx.answerCallbackQuery());
+    if (!dbAvailable())
+      return void (await ctx.answerCallbackQuery({
+        text: "База данных не подключена.",
+        show_alert: true,
+      }));
+    const actor = ctx.from?.username ? `@${ctx.from.username}` : String(ctx.from?.id ?? "admin");
+    try {
+      await setSettingWithAudit(
+        AI_STAFF_KEYS.enabled,
+        "1",
+        actor,
+        "ИИ-сотрудник: полная автономия",
+      );
+      for (const r of ROLES)
+        await setSettingWithAudit(roleKey(r), "auto", actor, "ИИ-сотрудник: полная автономия");
+    } catch (e) {
+      recordBotError(e);
+      return void (await ctx.answerCallbackQuery({
+        text: "Не удалось сохранить.",
+        show_alert: true,
+      }));
+    }
+    const s = await readAiStaffSettings();
+    await ctx.answerCallbackQuery({
+      text: s.payDetails
+        ? "Готово: ИИ-сотрудник работает сам."
+        : "Готово. Добавьте реквизиты кассы в «✍️ Имя, правила, реквизиты…», иначе гостям не уйдут реквизиты.",
+      show_alert: !s.payDetails,
+    });
+    await show(ctx);
   });
 
   bot.callbackQuery("as:addr", async (ctx) => {

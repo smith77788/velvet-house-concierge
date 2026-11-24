@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, sql } from "../db";
+import { formatAmount, priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
 import { FORBIDDEN } from "./content";
 import { aiStaffAsk } from "./providers";
 import { TONE_PROMPT, type AiStaffSettings } from "./settings";
@@ -133,7 +134,107 @@ export function bookingSummary(b: Booking): string {
     .join("\n");
 }
 
-export type Catalogue = { name: string; city: string }[];
+export type CatalogueEntry = { id?: string; name: string; city: string; price?: PriceGuide | null };
+export type Catalogue = CatalogueEntry[];
+
+// ── Prices: the agency's price guide on each profile (only the companion's time) ──
+
+/** "2 часа" → 2, "3h" → 3, "полтора часа" → 1.5, "вечер" → null (not hours). */
+export function parseHours(raw: string): number | null {
+  const t = raw.toLowerCase().replace(",", ".");
+  if (/полтора|1\.5/.test(t)) return 1.5;
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(?:ч|час|h|hour)/) ?? t.match(/^\s*(\d+(?:\.\d+)?)\s*$/);
+  if (m) {
+    const n = Number(m[1]);
+    return n > 0 && n <= 72 ? n : null;
+  }
+  if (/^\s*(час|hour|an hour)\b/.test(t)) return 1;
+  if (/сутки|24/.test(t)) return 24;
+  return null;
+}
+
+/** The estimated price of a booking from a profile's guide; null when it cannot be told. */
+export function estimatePrice(
+  guide: PriceGuide | null | undefined,
+  duration: string,
+): number | null {
+  if (!guide) return null;
+  const h = parseHours(duration);
+  switch (guide.unit) {
+    case "hour":
+      return h ? Math.round(guide.from * Math.max(1, h)) : null;
+    case "2h":
+      return guide.from * Math.max(1, Math.ceil((h ?? 2) / 2));
+    case "evening":
+      return h && h > 6 ? null : guide.from;
+    case "day":
+      return guide.from * Math.max(1, Math.ceil((h ?? 24) / 24));
+  }
+}
+
+export function findProfile(cat: Catalogue, name: string): CatalogueEntry | null {
+  const n = name.trim().toLowerCase();
+  if (!n) return null;
+  return (
+    cat.find((p) => p.name.trim().toLowerCase() === n) ??
+    cat.find((p) => n.includes(p.name.trim().toLowerCase()) && p.name.trim().length >= 3) ??
+    null
+  );
+}
+
+const roundMoney = (n: number) => {
+  const step = n >= 10_000 ? 100 : 10;
+  return Math.round(n / step) * step;
+};
+
+export type Quote = { total: number; deposit: number | null; guide: PriceGuide };
+
+/** Total and prepayment for a booking; null when the price is unknown. */
+export function quoteFor(cat: Catalogue, b: Booking, depositPercent: number): Quote | null {
+  const p = findProfile(cat, b.profile);
+  if (!p?.price) return null;
+  const total = estimatePrice(p.price, b.duration);
+  if (!total) return null;
+  const deposit =
+    depositPercent > 0 && depositPercent < 100 ? roundMoney((total * depositPercent) / 100) : null;
+  return { total, deposit, guide: p.price };
+}
+
+/**
+ * The cashier's message: the booking, the price and the owner's details.
+ * {сумма} and {предоплата} in the owner's text are filled in.
+ */
+export function paymentMessage(
+  b: Booking,
+  quote: Quote | null,
+  details: string,
+  lang: "ru" | "en",
+): string {
+  const money = (n: number) =>
+    quote ? formatAmount({ from: n, currency: quote.guide.currency }, lang) : "";
+  const what = [b.profile, b.date, b.time, b.duration].filter(Boolean).join(", ");
+  const due = quote ? money(quote.deposit ?? quote.total) : "";
+  const lines =
+    lang === "en"
+      ? [
+          `Your booking: ${what}.`,
+          quote ? `Price: ${money(quote.total)}.` : "The manager will confirm the exact amount.",
+          quote?.deposit ? `Prepayment to confirm the booking: ${money(quote.deposit)}.` : "",
+        ]
+      : [
+          `Ваша бронь: ${what}.`,
+          quote ? `Стоимость: ${money(quote.total)}.` : "Точную сумму подтвердит менеджер.",
+          quote?.deposit ? `Предоплата для подтверждения брони: ${money(quote.deposit)}.` : "",
+        ];
+  const filled = details
+    .replaceAll("{сумма}", quote ? money(quote.total) : "—")
+    .replaceAll("{предоплата}", due || "—");
+  const tail =
+    lang === "en"
+      ? "After paying, send the receipt or a screenshot here."
+      : "После оплаты пришлите сюда чек или скриншот.";
+  return [lines.filter(Boolean).join("\n"), filled, tail].filter(Boolean).join("\n\n");
+}
 
 export function buildReceptionPrompt(input: {
   settings: AiStaffSettings;
@@ -141,6 +242,7 @@ export function buildReceptionPrompt(input: {
   catalogue: Catalogue;
   state: ReceptionState;
   transcript: string;
+  quote?: Quote | null;
 }): { system: string; user: string } {
   const { settings: s, state } = input;
   const you = s.address === "vy" ? "на «вы»" : "на «ты»";
@@ -159,7 +261,7 @@ export function buildReceptionPrompt(input: {
   const catalogue = input.catalogue.length
     ? input.catalogue
         .slice(0, 60)
-        .map((p) => `${p.name} (${p.city})`)
+        .map((p) => `${p.name} (${p.city}${p.price ? `, ${priceGuideLabel(p.price, "ru")}` : ""})`)
         .join(", ")
     : "каталог пуст";
   const system = [
@@ -168,13 +270,17 @@ export function buildReceptionPrompt(input: {
     `Стиль: ${TONE_PROMPT[s.tone]} Обращайся к гостю ${you}. Отвечай на языке гостя. 1–3 коротких предложения, без канцелярита${s.emoji ? ", максимум одно уместное эмодзи" : ", без эмодзи"}.`,
     "Жёсткие правила:",
     "— Никогда не обсуждай интимные или сексуальные услуги, не обещай их и не используй откровенных слов. Если гость спрашивает об этом — спокойно скажи, что агентство организует сопровождение и встречи, а все личные договорённости вне правил агентства не обсуждаются; верни разговор к деталям встречи.",
-    "— Не называй цены и суммы: стоимость указана в анкете, точную сумму подтвердит менеджер.",
+    "— Цены: называй стоимость времени спутницы только по каталогу ниже («от … за 2 часа»), можешь посчитать примерную сумму за нужную длительность. Если у анкеты цены нет — скажи, что сумму назовёт менеджер. Не торгуйся, не давай скидок и не придумывай цен. Оплачивается только время сопровождения — никаких «услуг».",
+    "— Порядок: детали → подтверждение → система сама пришлёт гостю сумму, предоплату и реквизиты. Бронь подтверждается после предоплаты.",
     "— Не обещай, что девушка свободна: свободное время подтверждает менеджер.",
     "— Никогда не пиши реквизиты, номера карт, телефоны, ссылки и @ники — реквизиты гостю отправляет система отдельно.",
     "— Не выдумывай анкеты: называй только имена из каталога ниже.",
     '— Если гость хочет живого человека, жалуется или вопрос сложный — intent "human" и скажи, что передаёшь менеджеру.',
     s.rules ? `Правила владельца (важнее стиля):\n${s.rules}` : "",
-    `Каталог (имя и город): ${catalogue}`,
+    `Каталог (имя, город, цена): ${catalogue}`,
+    input.quote
+      ? `Расчёт по выбранной анкете: стоимость ${formatAmount({ from: input.quote.total, currency: input.quote.guide.currency }, "ru")}${input.quote.deposit ? `, предоплата ${formatAmount({ from: input.quote.deposit, currency: input.quote.guide.currency }, "ru")}` : ""}. Назови эту сумму, когда перечисляешь детали.`
+      : "",
     `Этап: ${stageNote[state.stage]}`,
     'Ответь только JSON: {"reply": "текст гостю", "booking": {"name": "", "city": "", "date": "", "time": "", "duration": "", "profile": "", "wishes": ""}, "intent": "booking|question|human|other", "confirmed": false}.',
     "В booking — только то, что гость сказал сам (дату пиши как «25 ноября» или «завтра, 25.11»); пустые поля оставь пустыми.",
@@ -248,6 +354,7 @@ function ensureReception(): Promise<void> {
         paused_until TIMESTAMPTZ,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+    await sql()`ALTER TABLE ai_reception ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -302,7 +409,7 @@ export async function saveState(st: ReceptionState): Promise<void> {
       ${st.pendingReply.slice(0, 1000)}, ${st.pausedUntil?.toISOString() ?? null}, now())
     ON CONFLICT (client_id) DO UPDATE SET stage = EXCLUDED.stage, booking = EXCLUDED.booking,
       lead_id = EXCLUDED.lead_id, pending_reply = EXCLUDED.pending_reply,
-      paused_until = EXCLUDED.paused_until, updated_at = now()`;
+      paused_until = EXCLUDED.paused_until, nudged_at = NULL, updated_at = now()`;
 }
 
 /** Move a conversation from one stage to another; false when it was elsewhere. */
@@ -326,6 +433,7 @@ export async function receptionTurn(input: {
   brand: string;
   catalogue: Catalogue;
   transcript: string;
+  quote?: Quote | null;
   ask?: typeof aiStaffAsk;
 }): Promise<TurnResult> {
   const prompt = buildReceptionPrompt(input);
@@ -341,4 +449,72 @@ export async function receptionTurn(input: {
       return { ok: true, step: decide(input.state, parsed), provider: a.provider, model: a.model };
   }
   return { ok: false, why: "unusable" };
+}
+
+// ── The duty officer: one gentle follow-up when a conversation stalls ──
+
+export type Stalled = { clientId: string; stage: Stage; booking: Booking; leadId: string | null };
+
+/**
+ * Conversations waiting on the guest: details half-collected for 2 hours,
+ * payment details sent 6 hours ago, a filed request nobody confirmed in 2 hours.
+ * Each conversation gets at most one follow-up until it moves again.
+ */
+export async function stalledConversations(limit = 20): Promise<Stalled[]> {
+  if (!dbAvailable()) return [];
+  await ensureReception();
+  const rows = await sql()<
+    { client_id: string; stage: Stage; booking: unknown; lead_id: string | null }[]
+  >`
+    SELECT client_id, stage, booking, lead_id FROM ai_reception
+    WHERE nudged_at IS NULL AND (
+      (stage = 'collect' AND updated_at < now() - interval '2 hours' AND updated_at > now() - interval '24 hours')
+      OR (stage = 'await_payment' AND updated_at < now() - interval '6 hours' AND updated_at > now() - interval '48 hours')
+      OR (stage = 'booked' AND updated_at < now() - interval '2 hours' AND updated_at > now() - interval '24 hours'))
+    ORDER BY updated_at ASC LIMIT ${limit}`;
+  return rows.map((r) => ({
+    clientId: r.client_id,
+    stage: r.stage,
+    booking: mergeBooking(emptyBooking(), r.booking),
+    leadId: r.lead_id,
+  }));
+}
+
+/** Claim a conversation's one follow-up; true only for the first caller. */
+export async function claimNudge(clientId: string): Promise<boolean> {
+  await ensureReception();
+  const rows = await sql()`
+    UPDATE ai_reception SET nudged_at = now()
+    WHERE client_id = ${clientId} AND nudged_at IS NULL RETURNING client_id`;
+  return rows.length > 0;
+}
+
+const MISSING_ASK: Record<"ru" | "en", Partial<Record<keyof Booking, string>>> = {
+  ru: { city: "город", date: "дату", time: "время" },
+  en: { city: "the city", date: "the date", time: "the time" },
+};
+
+/** The guest-facing follow-up, or null when the guest should not be written to. */
+export function nudgeText(st: Stalled, lang: "ru" | "en", address: "ty" | "vy"): string | null {
+  const ty = address === "ty";
+  if (st.stage === "collect") {
+    const ask = missingFields(st.booking)
+      .map((k) => MISSING_ASK[lang][k])
+      .filter(Boolean);
+    if (lang === "en")
+      return ask.length
+        ? `Just checking in: tell me ${ask.join(", ")} and I'll arrange everything for your evening.`
+        : "Just checking in: shall I confirm the details we discussed?";
+    if (!ask.length) return "Напоминаю о себе: подтвердить детали, которые мы обсудили?";
+    return ty
+      ? `Напоминаю о себе 🙂 Подскажи ${ask.join(", ")} — и я всё организую.`
+      : `Напоминаю о себе 🙂 Подскажите ${ask.join(", ")} — и я всё организую.`;
+  }
+  if (st.stage === "await_payment")
+    return lang === "en"
+      ? "A gentle reminder: the booking is confirmed after the prepayment. Send the receipt here once it's done."
+      : ty
+        ? "Небольшое напоминание: бронь подтверждается после предоплаты. Как оплатишь — пришли чек сюда в чат."
+        : "Небольшое напоминание: бронь подтверждается после предоплаты. Как оплатите — пришлите чек сюда в чат.";
+  return null;
 }

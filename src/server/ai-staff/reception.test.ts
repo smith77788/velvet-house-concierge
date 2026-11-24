@@ -6,12 +6,18 @@ import {
   emptyBooking,
   mergeBooking,
   missingFields,
+  estimatePrice,
+  nudgeText,
+  parseHours,
   parseReceptionAnswer,
+  paymentMessage,
+  quoteFor,
   receptionTurn,
   safeReply,
   type ReceptionState,
 } from "./reception";
 import { parseAiStaffSettings } from "./settings";
+import { reportText } from "./report";
 
 const settings = parseAiStaffSettings({ ai_staff_mode_reception: "auto" });
 const state = (over: Partial<ReceptionState> = {}): ReceptionState => ({
@@ -127,5 +133,86 @@ describe("AI reception", () => {
       ask: async () => ({ ok: false as const, reason: "busy" as const }),
     });
     expect(busy).toEqual({ ok: false, why: "busy" });
+  });
+});
+
+describe("AI reception prices and duty", () => {
+  const guide = { from: 30_000, currency: "RUB" as const, unit: "2h" as const };
+  const cat = [
+    { name: "Алиса", city: "Москва", price: guide },
+    { name: "Вера", city: "Москва" },
+  ];
+
+  it("reads durations", () => {
+    expect(parseHours("2 часа")).toBe(2);
+    expect(parseHours("3h")).toBe(3);
+    expect(parseHours("полтора часа")).toBe(1.5);
+    expect(parseHours("4")).toBe(4);
+    expect(parseHours("на вечер")).toBeNull();
+  });
+
+  it("estimates by the profile's price guide", () => {
+    expect(estimatePrice(guide, "2 часа")).toBe(30_000);
+    expect(estimatePrice(guide, "5 часов")).toBe(90_000);
+    expect(estimatePrice({ ...guide, unit: "hour", from: 500 }, "3 часа")).toBe(1500);
+    expect(estimatePrice({ ...guide, unit: "hour" }, "вечер")).toBeNull();
+    expect(estimatePrice(null, "2 часа")).toBeNull();
+  });
+
+  it("quotes the total and the prepayment, and fills the owner's text", () => {
+    const b = { ...full, profile: "Алиса", duration: "4 часа" };
+    const q = quoteFor(cat, b, 30)!;
+    expect(q.total).toBe(60_000);
+    expect(q.deposit).toBe(18_000);
+    expect(quoteFor(cat, { ...b, profile: "Вера" }, 30)).toBeNull();
+    const msg = paymentMessage(b, q, "Карта Т-Банк, к оплате {предоплата}", "ru");
+    expect(msg).toMatch(/Стоимость: 60\s000\s₽/);
+    expect(msg).toMatch(/к оплате 18\s000\s₽/);
+    expect(msg).toContain("пришлите сюда чек");
+    expect(paymentMessage(b, null, "Карта", "ru")).toContain("Точную сумму подтвердит менеджер");
+  });
+
+  it("puts prices from the catalogue into the prompt", () => {
+    const p = buildReceptionPrompt({
+      settings,
+      brand: "B",
+      catalogue: cat,
+      state: state(),
+      transcript: "",
+    });
+    expect(p.system).toMatch(/Алиса \(Москва, от 30\s000\s₽ за 2 часа\)/);
+    expect(p.system).not.toMatch(/Не называй цены/);
+  });
+
+  it("follows up once with what is still missing", () => {
+    const st = {
+      clientId: "c",
+      stage: "collect" as const,
+      booking: { ...emptyBooking(), city: "Москва" },
+      leadId: null,
+    };
+    expect(nudgeText(st, "ru", "ty")).toContain("Подскажи дату, время");
+    expect(nudgeText({ ...st, stage: "await_payment" }, "ru", "vy")).toContain("пришлите чек");
+    expect(nudgeText({ ...st, stage: "booked" }, "ru", "vy")).toBeNull();
+  });
+
+  it("reports the day and warns about failing models", () => {
+    const t = reportText(
+      {
+        requests: 10,
+        failed: 5,
+        dialogs: 3,
+        leads: 2,
+        awaitingPayment: 1,
+        paid: 1,
+        handoffs: 0,
+        posts: 2,
+        draftsWaiting: 0,
+      },
+      "Ева",
+    );
+    expect(t).toContain("Заявок оформлено: <b>2</b>");
+    expect(t).toContain("ждут оплаты: 1");
+    expect(t).toContain("проверьте ключи");
   });
 });

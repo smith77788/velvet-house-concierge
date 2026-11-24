@@ -23,6 +23,7 @@ export const AI_STAFF_KEYS = {
   signature: "ai_staff_signature",
   postTimes: "ai_staff_post_times",
   payDetails: "ai_staff_pay_details",
+  depositPercent: "ai_staff_deposit_percent",
 } as const;
 
 /** Who answers: «auto» tries the free providers in order; a named one goes first. */
@@ -71,7 +72,7 @@ export const ROLE_AVAILABLE_MODES: Record<Role, readonly RoleMode[]> = {
   reception: ["off", "draft", "auto"],
   cashier: ["off", "draft", "auto"],
   crm: ["off", "auto"],
-  duty: ["off"],
+  duty: ["off", "auto"],
 };
 
 export const TONES = ["reserved", "warm", "business"] as const;
@@ -126,6 +127,8 @@ export type AiStaffSettings = {
   postTimes: string[];
   /** What the cashier sends a guest to pay: the owner's details and terms, verbatim. */
   payDetails: string;
+  /** Prepayment share of the estimated price, 1–99; 0 = the whole amount. */
+  depositPercent: number;
   modes: Record<Role, RoleMode>;
 };
 
@@ -182,6 +185,10 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
     signature: (raw[AI_STAFF_KEYS.signature] ?? "").trim().slice(0, 80),
     postTimes: parsePostTimes(raw[AI_STAFF_KEYS.postTimes]),
     payDetails: (raw[AI_STAFF_KEYS.payDetails] ?? "").trim().slice(0, 1500),
+    depositPercent: (() => {
+      const n = Number((raw[AI_STAFF_KEYS.depositPercent] ?? "").replace("%", "").trim());
+      return Number.isFinite(n) && n > 0 && n < 100 ? Math.round(n) : 0;
+    })(),
     modes,
   };
 }

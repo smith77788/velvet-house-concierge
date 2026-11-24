@@ -18,7 +18,8 @@ export type JobName =
   | "crypto-reconciliation"
   | "premieres"
   | "scheduled-posts"
-  | "ai-content";
+  | "ai-content"
+  | "ai-duty";
 
 export const JOB_LABEL: Record<JobName, string> = {
   "lead-retention": "Очистка старых заявок",
@@ -33,6 +34,7 @@ export const JOB_LABEL: Record<JobName, string> = {
   premieres: "Премьеры ресурсов",
   "scheduled-posts": "Отложенные посты",
   "ai-content": "Автопилот постов (ИИ)",
+  "ai-duty": "ИИ-дежурный: напоминания и отчёт",
 };
 
 export type JobHealth = {
