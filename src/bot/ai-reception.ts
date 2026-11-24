@@ -1,0 +1,404 @@
+import { InlineKeyboard, type Api, type Bot } from "grammy";
+import { cityName } from "@/lib/cities";
+import { BRAND } from "@/lib/site";
+import { addEvent } from "@/server/crm";
+import { recentMessages } from "@/server/crm-plus";
+import { dbAvailable, getSettings, listProfiles, sql } from "@/server/db";
+import { clientBrief, isManagerAnswer, sendToClient, storeMessage } from "@/server/dialogs";
+import { changeLeadStatus, deliverInquiry, escapeHtml as esc } from "@/server/inquiry";
+import {
+  aiMayAnswer,
+  bookingSummary,
+  loadState,
+  moveStage,
+  receptionTurn,
+  saveState,
+  type Booking,
+  type Catalogue,
+  type ReceptionState,
+} from "@/server/ai-staff/reception";
+import { readAiStaffSettings, type AiStaffSettings } from "@/server/ai-staff/settings";
+import { adminIdsWith, hasPerm } from "@/server/telegram-auth";
+import { recordBotError } from "./status";
+
+// The reception, cashier and CRM roles of the AI employee in the bot.
+// relay.ts hands every guest message here after the managers got it:
+//  · «Автопилот»: the AI answers the guest itself, files the request when the
+//    guest confirms the details, and (cashier on autopilot) sends the owner's
+//    payment details;
+//  · «Черновик»: the managers get the AI's reply with «📤 Отправить».
+// A payment screenshot always goes to a person: «✅ Оплата получена» is a
+// manager's tap, never the AI's decision.
+//
+// Callback data: rc:send|drop|pay|paid|unpaid:<clientId>.
+
+/** Author of the AI's messages in the dialog archive (not counted as a manager). */
+const AI_AUTHOR = "бот";
+
+type Guest = {
+  id: number;
+  username?: string;
+  first_name?: string;
+  last_name?: string;
+  language_code?: string;
+};
+
+export type ReceptionPlan = "auto" | "draft" | null;
+
+const en = (g?: { language_code?: string }) => !!g?.language_code?.startsWith("en");
+
+const TEXT = {
+  proofThanks: {
+    ru: "Спасибо! Передала менеджеру на проверку — подтвердим бронь, как только увидим оплату.",
+    en: "Thank you! I've passed it to a manager to check; we'll confirm the booking as soon as we see the payment.",
+  },
+  paid: {
+    ru: "✅ Оплата получена, бронь подтверждена. Менеджер на связи по всем деталям вечера.",
+    en: "✅ Payment received, your booking is confirmed. A manager is here for any details.",
+  },
+  unpaid: {
+    ru: "Пока не видим поступления. Проверьте, пожалуйста, перевод или пришлите чек ещё раз — менеджер поможет.",
+    en: "We don't see the payment yet. Please check the transfer or send the receipt again; a manager will help.",
+  },
+};
+
+/**
+ * Whether the AI takes this guest message, decided cheaply before the usual
+ * acknowledgement: "auto" means relay.ts skips its own «передано консьержу».
+ */
+export async function receptionPlan(
+  clientId: string,
+  hasText: boolean,
+  hasMedia: boolean,
+): Promise<ReceptionPlan> {
+  if (!dbAvailable()) return null;
+  const s = await readAiStaffSettings();
+  const mode = s.modes.reception;
+  if (!s.enabled || (mode !== "auto" && mode !== "draft")) return null;
+  const state = await loadState(clientId);
+  if (hasMedia && state.stage === "await_payment") return mode;
+  if (!hasText) return null;
+  if (!aiMayAnswer(state, await lastManagerAnswer(clientId))) return null;
+  return mode;
+}
+
+async function lastManagerAnswer(clientId: string): Promise<Date | null> {
+  const msgs = await recentMessages(clientId, 20);
+  const last = [...msgs]
+    .reverse()
+    .find((m) => isManagerAnswer({ ...m, direction: m.direction as "in" | "out" }));
+  return last ? new Date(last.created_at) : null;
+}
+
+async function catalogue(): Promise<{ list: Catalogue; ids: Map<string, string> }> {
+  const profiles = (await listProfiles({ onlyPublished: true }).catch(() => [])).filter(
+    (p) => !p.private,
+  );
+  const ids = new Map<string, string>();
+  for (const p of profiles) ids.set(p.name.trim().toLowerCase(), p.id);
+  return {
+    list: profiles.map((p) => ({ name: p.name, city: cityName(p.city_slug, "ru") })),
+    ids,
+  };
+}
+
+async function toManagers(
+  api: Api,
+  text: string,
+  kb?: InlineKeyboard,
+  quiet = false,
+): Promise<void> {
+  for (const id of adminIdsWith("leads")) {
+    await api
+      .sendMessage(id, text, {
+        parse_mode: "HTML",
+        disable_notification: quiet,
+        ...(kb ? { reply_markup: kb } : {}),
+      })
+      .catch(() => undefined);
+  }
+}
+
+/** Send the guest a message from the AI; archived in the CRM conversation. */
+async function toGuest(
+  api: Api,
+  clientId: string,
+  chatId: number,
+  text: string,
+  editMessageId?: number,
+): Promise<boolean> {
+  try {
+    if (editMessageId) {
+      try {
+        await api.editMessageText(chatId, editMessageId, text);
+      } catch {
+        await api.sendMessage(chatId, text);
+      }
+    } else await api.sendMessage(chatId, text);
+    await storeMessage({ clientId, direction: "out", text, author: AI_AUTHOR, delivered: true });
+    return true;
+  } catch (e) {
+    recordBotError(e);
+    return false;
+  }
+}
+
+async function addTags(clientId: string, tags: string[], about?: string): Promise<void> {
+  await sql()`
+    UPDATE clients SET
+      tags = ARRAY(SELECT DISTINCT unnest(tags || ${tags}::text[])),
+      about = CASE WHEN ${about ?? ""} <> '' AND coalesce(about, '') = '' THEN ${about ?? ""} ELSE about END,
+      updated_at = now()
+    WHERE id = ${clientId}`;
+}
+
+/** File the confirmed booking as an ordinary request: a lead card for the managers. */
+async function fileLead(
+  guest: Guest,
+  b: Booking,
+  ids: Map<string, string>,
+  settings: AiStaffSettings,
+  clientId: string,
+): Promise<string | null> {
+  const profileId = b.profile ? (ids.get(b.profile.trim().toLowerCase()) ?? null) : null;
+  const res = await deliverInquiry(
+    {
+      profileId,
+      profileName: b.profile || null,
+      name: (b.name || guest.first_name || "Гость").slice(0, 120).padEnd(2, "."),
+      city: b.city.padEnd(2, "."),
+      date: `${b.date}, ${b.time}`.slice(0, 40),
+      duration: b.duration || null,
+      language: null,
+      method: "telegram",
+      contact: guest.username ? `@${guest.username}` : `tg ${guest.id}`,
+      notes: [b.wishes, `Заявку оформил ИИ-консьерж ${settings.name}.`].filter(Boolean).join("\n"),
+      brief: null,
+      locale: guest.language_code?.slice(0, 8) ?? "ru",
+      idempotencyKey: null,
+    },
+    guest,
+    "ИИ-консьерж",
+  );
+  if (settings.modes.crm === "auto") {
+    await addTags(clientId, ["ИИ-консьерж", b.city].filter(Boolean), b.wishes).catch(() => {});
+    await addEvent(
+      clientId,
+      "ai",
+      `ИИ-консьерж оформил заявку:\n${bookingSummary(b)}`,
+      settings.name,
+    ).catch(() => {});
+  }
+  return res.leadId ?? null;
+}
+
+const draftKb = (clientId: string) =>
+  new InlineKeyboard()
+    .text("📤 Отправить", `rc:send:${clientId}`)
+    .text("✖️ Не надо", `rc:drop:${clientId}`);
+
+/**
+ * One guest message for the AI. `fallbackAck` is relay.ts's usual
+ * «передано консьержу», used when the AI could not answer on autopilot.
+ */
+export async function runReception(
+  api: Api,
+  input: {
+    clientId: string;
+    guest: Guest;
+    text: string;
+    media: string | null;
+    progressMessageId?: number;
+    plan: Exclude<ReceptionPlan, null>;
+  },
+  fallbackAck: () => void,
+): Promise<void> {
+  const { clientId, guest, plan } = input;
+  const settings = await readAiStaffSettings();
+  let state = await loadState(clientId);
+  const who = esc(guest.first_name || "гость") + (guest.username ? ` @${esc(guest.username)}` : "");
+
+  // A screenshot or a receipt while we wait for the money: a person checks it.
+  if (input.media && state.stage === "await_payment") {
+    await toManagers(
+      api,
+      `🧾 <b>${who}</b> прислал(а) подтверждение оплаты (${esc(input.media)}, оно выше).\n` +
+        (state.booking.city ? `<i>${esc(bookingSummary(state.booking))}</i>\n` : "") +
+        "Проверьте поступление и отметьте:",
+      new InlineKeyboard()
+        .text("✅ Оплата получена", `rc:paid:${clientId}`)
+        .text("❌ Не пришла", `rc:unpaid:${clientId}`),
+    );
+    const t = TEXT.proofThanks[en(guest) ? "en" : "ru"];
+    // In «draft» mode relay.ts has already acknowledged the guest.
+    if (plan === "auto") await toGuest(api, clientId, guest.id, t, input.progressMessageId);
+    return;
+  }
+  if (!input.text) return void (plan === "auto" && fallbackAck());
+  if (state.stage === "handoff")
+    state = { ...state, stage: state.leadId ? "booked" : "collect", pausedUntil: null };
+
+  const msgs = await recentMessages(clientId, 14);
+  const transcript = msgs
+    .map((m) => `${m.direction === "in" ? "Гость" : "Консьерж"}: ${m.text || `[${m.media}]`}`)
+    .join("\n");
+  const raw = await getSettings().catch(() => ({}) as Record<string, string>);
+  const brand = raw.brand_name?.trim() || BRAND.name;
+  const cat = await catalogue();
+  const turn = await receptionTurn({
+    clientId,
+    settings,
+    state,
+    brand,
+    catalogue: cat.list,
+    transcript,
+  });
+  if (!turn.ok) {
+    if (plan === "auto") fallbackAck();
+    return;
+  }
+  const step = turn.step;
+  let next: ReceptionState = step.state;
+
+  if (step.fileLead) {
+    next.leadId = await fileLead(guest, next.booking, cat.ids, settings, clientId).catch((e) => {
+      recordBotError(e);
+      return null;
+    });
+  }
+
+  if (plan === "auto") {
+    await toGuest(api, clientId, guest.id, step.reply, input.progressMessageId);
+    await toManagers(
+      api,
+      `🤖 ${esc(settings.name)} → ${who}:\n<i>${esc(step.reply)}</i>`,
+      undefined,
+      true,
+    );
+  } else {
+    next = { ...next, pendingReply: step.reply };
+    await toManagers(
+      api,
+      `🤖 ${esc(settings.name)} предлагает ответ для ${who}:\n\n${esc(step.reply)}`,
+      draftKb(clientId),
+      true,
+    );
+  }
+
+  if (step.handoff)
+    await toManagers(api, `🙋 <b>${who}</b> просит живого менеджера. ИИ замолчал на 12 часов.`);
+
+  if (step.fileLead) {
+    const cashier = settings.modes.cashier;
+    if (cashier === "auto" && settings.payDetails && plan === "auto") {
+      if (await toGuest(api, clientId, guest.id, settings.payDetails))
+        next = { ...next, stage: "await_payment" };
+      await toManagers(
+        api,
+        `💳 ${who}: заявка оформлена, реквизиты отправлены. Ждём подтверждение оплаты.`,
+        undefined,
+        true,
+      );
+    } else if (cashier !== "off" && settings.payDetails) {
+      await toManagers(
+        api,
+        `💳 ${who}: заявка оформлена. Отправить реквизиты для предоплаты?`,
+        new InlineKeyboard().text("💳 Отправить реквизиты", `rc:pay:${clientId}`),
+      );
+    }
+  }
+  await saveState(next);
+}
+
+/** Buttons under the reception's messages to managers. */
+export function registerAiReception(bot: Bot): void {
+  const may = (id?: number) => !!id && hasPerm(id, "leads");
+  const actor = (f: { username?: string; first_name?: string }) =>
+    f.username ? `@${f.username}` : f.first_name || "менеджер";
+
+  bot.callbackQuery(/^rc:(send|drop):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!may(ctx.from?.id))
+      return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
+    const [, act, clientId] = ctx.match;
+    const state = await loadState(clientId);
+    if (!state.pendingReply)
+      return void (await ctx.answerCallbackQuery({ text: "Ответ уже отправлен или устарел." }));
+    const text = state.pendingReply;
+    await saveState({ ...state, pendingReply: "" });
+    if (act === "drop") {
+      await ctx.answerCallbackQuery({ text: "Убрано" });
+      return void (await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {}));
+    }
+    const r = await sendToClient(clientId, text, AI_AUTHOR);
+    await ctx.answerCallbackQuery({ text: r.ok ? "Отправлено" : (r.reason ?? "Не доставлено") });
+    if (r.ok)
+      await ctx
+        .editMessageText(`✅ Отправлено (${esc(actor(ctx.from))}):\n\n${esc(text)}`, {
+          parse_mode: "HTML",
+        })
+        .catch(() => {});
+  });
+
+  bot.callbackQuery(/^rc:pay:([0-9a-f-]{36})$/, async (ctx) => {
+    if (!may(ctx.from?.id))
+      return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
+    const clientId = ctx.match[1];
+    const s = await readAiStaffSettings();
+    if (!s.payDetails)
+      return void (await ctx.answerCallbackQuery({
+        text: "Реквизиты не заданы: «🤖 ИИ-сотрудник → ✍️ Имя, правила…».",
+        show_alert: true,
+      }));
+    if (!(await moveStage(clientId, ["booked", "collect"], "await_payment")))
+      return void (await ctx.answerCallbackQuery({ text: "Реквизиты уже отправлены." }));
+    const r = await sendToClient(clientId, s.payDetails, AI_AUTHOR);
+    await ctx.answerCallbackQuery({
+      text: r.ok ? "Реквизиты отправлены" : (r.reason ?? "Не доставлено"),
+    });
+    if (r.ok) {
+      await addEvent(clientId, "ai", "Отправлены реквизиты для предоплаты", actor(ctx.from)).catch(
+        () => {},
+      );
+      await ctx
+        .editMessageText(
+          `💳 Реквизиты отправлены (${esc(actor(ctx.from))}). Ждём подтверждение оплаты.`,
+        )
+        .catch(() => {});
+    } else await moveStage(clientId, ["await_payment"], "booked");
+  });
+
+  bot.callbackQuery(/^rc:(paid|unpaid):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!may(ctx.from?.id))
+      return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
+    const [, act, clientId] = ctx.match;
+    const by = actor(ctx.from);
+    const brief = await clientBrief(clientId).catch(() => null);
+    if (act === "unpaid") {
+      const r = await sendToClient(clientId, TEXT.unpaid.ru, AI_AUTHOR);
+      await ctx.answerCallbackQuery({ text: r.ok ? "Гостю написали" : "Не доставлено" });
+      return void (await ctx
+        .editMessageText(
+          `❌ Оплата не подтверждена (${esc(by)}). Гостя попросили проверить перевод.`,
+        )
+        .catch(() => {}));
+    }
+    const state = await loadState(clientId);
+    if (!(await moveStage(clientId, ["await_payment", "booked"], "paid")))
+      return void (await ctx.answerCallbackQuery({ text: "Уже отмечено." }));
+    if (state.leadId) await changeLeadStatus(state.leadId, "in_progress", by).catch(() => {});
+    await addTags(clientId, ["Оплачено"]).catch(() => {});
+    await addEvent(
+      clientId,
+      "payment",
+      `Предоплата подтверждена: ${bookingSummary(state.booking)}`,
+      by,
+    ).catch(() => {});
+    await sendToClient(clientId, TEXT.paid.ru, AI_AUTHOR);
+    await ctx.answerCallbackQuery({ text: "Бронь подтверждена" });
+    await ctx
+      .editMessageText(
+        `✅ Оплата подтверждена (${esc(by)}) — ${esc(brief?.display_name || "гость")}. Гостю написали, клиент отмечен «Оплачено».`,
+      )
+      .catch(() => {});
+  });
+}

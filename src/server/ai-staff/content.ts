@@ -274,7 +274,7 @@ export function buildPostPrompt(input: {
 
 // Words a post must never carry, whatever a model writes. (Word stems are
 // anchored so that «канал» or «анализ» are not caught.)
-const FORBIDDEN =
+export const FORBIDDEN =
   /секс|интим|близост|минет|оральн|анальн|эрот|порн|голая|голые|обнаж|проститу|шлюх|невинн|девственн|на одну ночь|депозит за модел|досуг\s+для\s+взрослых|\bsex\b|\bnude\b|\bporn|\bvirgin/i;
 
 const clip = (s: unknown, n: number) =>
@@ -412,7 +412,7 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
     case "model":
       return (
         "Модель недоступна: такого названия у провайдера нет или оно снято с обслуживания. " +
-        "Проверьте названия моделей в «🤖 ИИ-сотрудник → ✍️ Имя, правила, лимит, модели» " +
+        "Проверьте названия моделей в «🤖 ИИ-сотрудник → ✍️ Имя, правила, реквизиты, время постов» " +
         "(«-» вернёт значения по умолчанию)." +
         more
       );

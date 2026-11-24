@@ -39,14 +39,16 @@ describe("AI employee settings", () => {
       ai_staff_provider: "groq",
       ai_staff_daily_calls: "0",
       ai_staff_gemini_models: "gemini-x, bad model!,",
-      ai_staff_mode_reception: "auto", // not available yet → off
+      ai_staff_mode_reception: "auto",
+      ai_staff_mode_crm: "draft", // not available for CRM → off
       ai_staff_tone: "weird",
     });
     expect(s.enabled).toBe(false);
     expect(s.provider).toBe("groq");
     expect(s.dailyCalls).toBe(0);
     expect(s.geminiModels).toEqual(["gemini-x"]);
-    expect(s.modes.reception).toBe("off");
+    expect(s.modes.reception).toBe("auto");
+    expect(s.modes.crm).toBe("off");
     expect(s.tone).toBe("reserved");
   });
 

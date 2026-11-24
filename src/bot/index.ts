@@ -63,6 +63,7 @@ import { registerListings } from "./listings";
 import { registerChannelPosts } from "./channel-posts";
 import { registerAiStaff } from "./ai-staff";
 import { registerAiContent, startAiContent } from "./ai-content-run";
+import { registerAiReception } from "./ai-reception";
 import { startScheduledPosts } from "./scheduled-posts-run";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
@@ -774,6 +775,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   registerChannelPosts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerAiStaff(bot, { isAdmin });
   registerAiContent(bot);
+  registerAiReception(bot);
   void import("@/server/ai-staff/journal").then((j) => j.pruneAiActions()).catch(() => {});
   registerBroadcast(bot);
   registerUsers(bot, { webAppUrl: WEBAPP_URL });

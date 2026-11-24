@@ -98,6 +98,22 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
             : "Время не задано — автопилот молчит",
         ]),
     "Разовый пост: «📣 Посты для канала → 🤖 Пост от ИИ».",
+    "",
+    "<b>Приёмная</b>: " +
+      (s.modes.reception === "auto"
+        ? "ИИ сам отвечает гостям, выясняет детали и оформляет заявку"
+        : s.modes.reception === "draft"
+          ? "ИИ пишет ответ, менеджер отправляет его одной кнопкой"
+          : "выключена"),
+    "<b>Касса</b>: " +
+      (s.modes.cashier === "off"
+        ? "выключена"
+        : !s.payDetails
+          ? "реквизиты не заданы — добавьте в «✍️ Имя, правила…»"
+          : s.modes.cashier === "auto"
+            ? "реквизиты уходят гостю сразу после заявки"
+            : "реквизиты отправляет менеджер кнопкой") +
+      ". Оплату всегда подтверждает человек.",
   );
 
   const kb = new InlineKeyboard()
@@ -114,7 +130,7 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
     .row()
     .text(`💬 Обращение: ${ADDRESS_LABEL[s.address]}`, "as:addr")
     .row()
-    .text("✍️ Имя, правила, время постов, подпись", "m:st:a")
+    .text("✍️ Имя, правила, реквизиты, время постов", "m:st:a")
     .row()
     .text("📣 Посты для канала", "cp:list")
     .row()

@@ -22,6 +22,7 @@ export const AI_STAFF_KEYS = {
   address: "ai_staff_address",
   signature: "ai_staff_signature",
   postTimes: "ai_staff_post_times",
+  payDetails: "ai_staff_pay_details",
 } as const;
 
 /** Who answers: «auto» tries the free providers in order; a named one goes first. */
@@ -67,9 +68,9 @@ export const roleKey = (r: Role) => ROLE_KEY[r];
 /** The modes each role supports today; the rest arrive with later stages. */
 export const ROLE_AVAILABLE_MODES: Record<Role, readonly RoleMode[]> = {
   content: ["off", "draft", "auto"],
-  reception: ["off"],
-  cashier: ["off"],
-  crm: ["off"],
+  reception: ["off", "draft", "auto"],
+  cashier: ["off", "draft", "auto"],
+  crm: ["off", "auto"],
   duty: ["off"],
 };
 
@@ -123,6 +124,8 @@ export type AiStaffSettings = {
   signature: string;
   /** Autopilot publishing times, HH:MM Moscow. */
   postTimes: string[];
+  /** What the cashier sends a guest to pay: the owner's details and terms, verbatim. */
+  payDetails: string;
   modes: Record<Role, RoleMode>;
 };
 
@@ -178,6 +181,7 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
     address: pick(raw[AI_STAFF_KEYS.address], ADDRESSES, "ty"),
     signature: (raw[AI_STAFF_KEYS.signature] ?? "").trim().slice(0, 80),
     postTimes: parsePostTimes(raw[AI_STAFF_KEYS.postTimes]),
+    payDetails: (raw[AI_STAFF_KEYS.payDetails] ?? "").trim().slice(0, 1500),
     modes,
   };
 }

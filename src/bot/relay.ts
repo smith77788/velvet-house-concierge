@@ -20,6 +20,7 @@ import { answeringNow, clearAnswering, markAnswering } from "@/server/answering"
 import { llmAvailable } from "@/server/llm";
 import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
+import { receptionPlan, runReception } from "./ai-reception";
 import { answerTimingLine } from "@/server/request-receipt";
 import {
   CHOICE_FOR_MANAGER,
@@ -824,35 +825,58 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         });
       }
 
-      const shouldAck = !(await ackedRecently(clientId));
-      const settings = await loadCrmSettings();
-      // «Передано консьержу» left the guest guessing how long to wait, which
-      // is exactly when a cautious guest writes to a competitor instead.
-      const soon = answerTimingLine(botLocale(from.language_code), {
-        offHours: false,
-        slaMinutes: settings.slaMinutes,
-      });
-      const text = isOffHours(settings.hours, settings.tzOffset)
-        ? offHoursText(settings, from.language_code)
-        : [ackText(from.language_code), soon].filter(Boolean).join("\n");
-      enqueueDelivery("guest acknowledgement", async () => {
-        let edited = false;
-        if (progress?.message_id) {
-          try {
-            await withTimeout(
-              ctx.api.editMessageText(ctx.chat.id, progress.message_id, text),
-              TELEGRAM_CALL_TIMEOUT_MS,
-              "guest acknowledgement edit",
-            );
-            edited = true;
-          } catch {
-            // Fall back to a fresh reply when Telegram rejects an edit.
+      // The AI employee's reception (src/bot/ai-reception.ts): on autopilot it
+      // answers instead of the usual «передано консьержу».
+      const plan = await receptionPlan(clientId, !!info.text, !!info.media).catch(() => null);
+      const sendAck = async () => {
+        const shouldAck = !(await ackedRecently(clientId));
+        const settings = await loadCrmSettings();
+        // «Передано консьержу» left the guest guessing how long to wait, which
+        // is exactly when a cautious guest writes to a competitor instead.
+        const soon = answerTimingLine(botLocale(from.language_code), {
+          offHours: false,
+          slaMinutes: settings.slaMinutes,
+        });
+        const text = isOffHours(settings.hours, settings.tzOffset)
+          ? offHoursText(settings, from.language_code)
+          : [ackText(from.language_code), soon].filter(Boolean).join("\n");
+        enqueueDelivery("guest acknowledgement", async () => {
+          let edited = false;
+          if (progress?.message_id) {
+            try {
+              await withTimeout(
+                ctx.api.editMessageText(ctx.chat.id, progress.message_id, text),
+                TELEGRAM_CALL_TIMEOUT_MS,
+                "guest acknowledgement edit",
+              );
+              edited = true;
+            } catch {
+              // Fall back to a fresh reply when Telegram rejects an edit.
+            }
           }
-        }
-        if (!edited)
-          await withTimeout(ctx.reply(text), TELEGRAM_CALL_TIMEOUT_MS, "guest acknowledgement");
-        if (shouldAck) await logBotMessage(from.id, text);
-      });
+          if (!edited)
+            await withTimeout(ctx.reply(text), TELEGRAM_CALL_TIMEOUT_MS, "guest acknowledgement");
+          if (shouldAck) await logBotMessage(from.id, text);
+        });
+      };
+      if (plan) {
+        void runReception(
+          ctx.api,
+          {
+            clientId,
+            guest: from,
+            text: info.text,
+            media: info.media,
+            progressMessageId: plan === "auto" ? progress?.message_id : undefined,
+            plan,
+          },
+          () => void sendAck(),
+        ).catch((e) => {
+          console.error("[relay] AI reception failed:", e);
+          if (plan === "auto") void sendAck();
+        });
+      }
+      if (plan !== "auto") await sendAck();
       if (smartCard) {
         enqueueDelivery("smart search feedback", async () => {
           const smartKeyboard = smartCard.catalogUrl
