@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useLiveCities } from "@/lib/live-cities";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Check, Sparkles } from "lucide-react";
@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { RequestMission } from "@/components/site/RequestMission";
 import { useI18n } from "@/lib/i18n";
-import { haptic } from "@/lib/telegram";
+import { haptic, launchContext, useMainButton } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { cityName } from "@/lib/cities";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
@@ -36,6 +36,8 @@ const TXT = {
     removeCity: "Убрать город",
     noServices: "Без обязательных услуг",
     anyCity: "Любой город",
+    showFits: (n: number) => (n > 0 ? `Смотреть анкеты · ${n}` : "Анкет пока нет"),
+    fits: "Подходит сейчас",
     today: "Сегодня",
     tomorrow: "Завтра",
     weekend: "В выходные",
@@ -63,6 +65,8 @@ const TXT = {
     removeCity: "Remove city",
     noServices: "No required services",
     anyCity: "Any city",
+    showFits: (n: number) => (n > 0 ? `View profiles · ${n}` : "No profiles yet"),
+    fits: "Matching now",
     today: "Today",
     tomorrow: "Tomorrow",
     weekend: "This weekend",
@@ -89,6 +93,8 @@ const TXT = {
     removeCity: "إزالة المدينة",
     noServices: "لا توجد خدمات إلزامية",
     anyCity: "أي مدينة",
+    showFits: (n: number) => (n > 0 ? `عرض الملفات · ${n}` : "لا توجد ملفات بعد"),
+    fits: "مطابق الآن",
     today: "اليوم",
     tomorrow: "غداً",
     weekend: "في عطلة الأسبوع",
@@ -236,6 +242,24 @@ function MatchPage() {
   }, []);
   const counts = useMemo(() => countMatches(profiles, intent), [profiles, intent]);
 
+  // Live answer to "how many fit?" while the guest is still choosing: the
+  // Telegram MainButton in the Mini App, a slim bottom bar in a browser.
+  const fitCount = counts.here > 0 ? counts.here : counts.travel;
+  const matchSearch = {
+    city: intent.city !== "all" ? intent.city : undefined,
+    date: intent.date || undefined,
+  };
+  const [inTelegram, setInTelegram] = useState<boolean | null>(null);
+  useEffect(() => setInTelegram(launchContext() === "telegram"), []);
+  useMainButton(
+    T.showFits(fitCount),
+    () => {
+      haptic.tap();
+      void nav({ to: "/profiles", search: matchSearch as never });
+    },
+    { visible: inTelegram === true && !isLoading, active: fitCount > 0 },
+  );
+
   const liveCityList = useLiveCities(intent.city, ...(intent.legs ?? []).map((leg) => leg.city));
   const cities: Option[] = [
     { value: "all", label: T.anyCity },
@@ -259,7 +283,7 @@ function MatchPage() {
   ];
 
   return (
-    <section className="container-page pt-8 md:pt-16 pb-16 max-w-3xl">
+    <section className="container-page pt-8 md:pt-16 pb-16 max-lg:pb-32 max-w-3xl">
       <SectionTitle
         as="h1"
         size="lg"
@@ -270,8 +294,6 @@ function MatchPage() {
       >
         {T.lede}
       </SectionTitle>
-
-      <IntentCapsuleOnboarding onCityReady={onCityReady} />
 
       <div className="mt-8 space-y-7">
         <Choice
@@ -408,6 +430,32 @@ function MatchPage() {
         hereCount={counts.here}
         travelCount={counts.travel}
       />
+
+      {/* The saved brief is an extra, after the questions rather than before. */}
+      <IntentCapsuleOnboarding onCityReady={onCityReady} />
+
+      {inTelegram === false && !isLoading && (
+        <div
+          data-bottom-bar
+          className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe"
+        >
+          <div className="container-page pt-3 flex items-center gap-4">
+            <p className="min-w-0 flex-1 text-[13px] text-ink-muted" aria-live="polite">
+              {T.fits}: <span className="text-ink tabular-nums">{fitCount}</span>
+            </p>
+            {fitCount > 0 && (
+              <Link
+                to="/profiles"
+                search={matchSearch as never}
+                onClick={() => haptic.tap()}
+                className="btn-primary btn-compact"
+              >
+                {T.showFits(fitCount)}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
