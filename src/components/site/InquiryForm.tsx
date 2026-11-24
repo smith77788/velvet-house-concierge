@@ -438,9 +438,7 @@ export function InquiryForm({
       haptic.error();
       // Take keyboard and screen-reader users to the first field to fix; its
       // error is announced through aria-describedby.
-      requestAnimationFrame(() =>
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
+      requestAnimationFrame(() => focusFirstError(formRef.current));
       return;
     }
     submitting.current = true;
@@ -492,9 +490,7 @@ export function InquiryForm({
             ...cur,
             date: t(far ? "form.err.dateFar" : "form.err.datePast"),
           }));
-          requestAnimationFrame(() =>
-            formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-          );
+          requestAnimationFrame(() => focusFirstError(formRef.current));
         } else setSendError(res.reason === "rate_limited" ? "form.err.rate" : "form.err.send");
       }
     } catch {
@@ -1044,4 +1040,17 @@ function Field({
       )}
     </div>
   );
+}
+
+/**
+ * Focus the first field to fix and bring it, with its message under it, to the
+ * middle of the screen: a bare focus can leave the error below the fold or
+ * behind the on-screen keyboard.
+ */
+function focusFirstError(form: HTMLFormElement | null) {
+  const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  field.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
 }

@@ -237,7 +237,14 @@ function ComparePage() {
       copied: T.shareCopied,
     });
   };
-  const cols = { gridTemplateColumns: `5.5rem repeat(${picked.length}, minmax(8rem, 1fr))` };
+  // Two profiles fit side by side on a phone, so both are seen at once; three
+  // or more scroll sideways.
+  const fits = picked.length <= 2;
+  const cols = {
+    gridTemplateColumns: fits
+      ? `4.75rem repeat(${picked.length}, minmax(0, 1fr))`
+      : `5.5rem repeat(${picked.length}, minmax(8rem, 1fr))`,
+  };
 
   return (
     <>
@@ -256,7 +263,11 @@ function ComparePage() {
 
       <section className="container-page pb-8">
         <div className="overflow-x-auto -mx-4 px-4">
-          <div className="grid gap-x-4 min-w-max" style={cols} role="table">
+          <div
+            className={`grid ${fits ? "gap-x-3 w-full" : "gap-x-4 min-w-max"}`}
+            style={cols}
+            role="table"
+          >
             <div role="rowgroup" className="contents">
               <div role="row" className="contents">
                 <span role="columnheader" />
@@ -297,25 +308,36 @@ function ComparePage() {
               </div>
             </div>
             <div role="rowgroup" className="contents">
-              {rows.map((r) => (
-                <div key={r.label} role="row" className="contents">
-                  <span
-                    role="rowheader"
-                    className="py-3 border-t border-line text-[12px] text-ink-muted"
+              {rows.map((r) => {
+                // Rows where everyone is the same step back: the eye lands on
+                // what actually differs.
+                const same =
+                  picked.length > 1 &&
+                  picked.every((p) => String(r.value(p)) === String(r.value(picked[0])));
+                return (
+                  <div
+                    key={r.label}
+                    role="row"
+                    className={`contents ${same ? "[&>*]:opacity-55" : ""}`}
                   >
-                    {r.label}
-                  </span>
-                  {picked.map((p) => (
                     <span
-                      key={p.id}
-                      role="cell"
-                      className="py-3 border-t border-line text-[0.875rem] text-ink [unicode-bidi:isolate]"
+                      role="rowheader"
+                      className="py-3 border-t border-line text-[12px] text-ink-muted"
                     >
-                      {r.value(p)}
+                      {r.label}
                     </span>
-                  ))}
-                </div>
-              ))}
+                    {picked.map((p) => (
+                      <span
+                        key={p.id}
+                        role="cell"
+                        className="py-3 min-w-0 break-words border-t border-line text-[0.875rem] text-ink [unicode-bidi:isolate]"
+                      >
+                        {r.value(p)}
+                      </span>
+                    ))}
+                  </div>
+                );
+              })}
               <div role="row" className="contents">
                 <span role="rowheader" />
                 {picked.map((p) => (
