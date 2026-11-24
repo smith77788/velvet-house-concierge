@@ -120,6 +120,12 @@ export function AvailabilityMark({
 /* -------------------------------------------------------------------------- */
 
 /** Layout-matched placeholder for a grid ProfileCard (same ratio → no CLS). */
+/** Short city names for the compact grid card (full names everywhere else). */
+const SHORT_CITY: Record<string, Record<string, string>> = {
+  ru: { "saint-petersburg": "СПб" },
+  en: { "saint-petersburg": "St Petersburg" },
+};
+
 export function ProfileCardSkeleton() {
   return (
     // Grid cards carry their name over the photo, so no text rows below.
@@ -158,8 +164,11 @@ export function ProfileCard({
 }) {
   const Heading = headingLevel;
   const { t, locale } = useI18n();
+  const compact = layout !== "list" && layout !== "large";
+  // A half-width card has room for the city and height only with short names:
+  // "Санкт-Петербург · 168 см" used to end in "…" before the height.
   const city = profileCitySlugs(profile)
-    .map((slug) => cityLabel(slug, locale))
+    .map((slug) => (compact && SHORT_CITY[locale]?.[slug]) || cityLabel(slug, locale))
     .join(" · ");
   // Height next to the city: the one parameter guests compare first.
   const height =
