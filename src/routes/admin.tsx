@@ -18,7 +18,7 @@ import {
   priceGuideOf,
 } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import {
   Star,
@@ -49,10 +49,6 @@ import {
   Square,
   ListChecks,
 } from "lucide-react";
-import { TeamPanel } from "@/components/admin/TeamPanel";
-import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
-import { AuditPanel } from "@/components/admin/AuditPanel";
-import { CuratedDropsPanel } from "@/components/admin/CuratedDropsPanel";
 import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
@@ -114,27 +110,13 @@ import {
 import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin, InboxPanel } from "@/components/admin/ClientsAdmin";
-import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
-import { BaseReturnPanel } from "@/components/admin/BaseReturnPanel";
-import { PassPanel } from "@/components/admin/PassPanel";
-import { PassReturnPanel } from "@/components/admin/PassReturnPanel";
-import { MarketingPanel } from "@/components/admin/MarketingPanel";
-import { HealthPanel } from "@/components/admin/HealthPanel";
-import { PlacementPanel } from "@/components/admin/PlacementPanel";
-import { ClubPaymentsPanel } from "@/components/admin/ClubPaymentsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminCalendarCheckedAt, adminSetBusyDays } from "@/lib/calendar.server";
-import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
-import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
 import type { OwnerKind } from "@/lib/owner-kind";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
-import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
-import { ServicesAdmin } from "@/components/admin/ServicesAdmin";
-import { AutoMessagesPanel } from "@/components/admin/AutoMessagesPanel";
 import { ProfileServicesEditor } from "@/components/admin/ProfileServicesEditor";
-import { ImportQueuePanel } from "@/components/admin/ImportQueuePanel";
 import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
 import { CityForm, GeographyPanel } from "@/components/admin/GeographyPanel";
 import { useAdminGeography } from "@/components/admin/use-admin-geography";
@@ -162,6 +144,63 @@ import {
   checkContacts,
   type ContactVisibility,
 } from "@/lib/contacts";
+
+// Panels the owner opens now and then load on demand: the admin opens on the
+// overview, so these stay out of its first download.
+const PassPanel = lazy(() =>
+  import("@/components/admin/PassPanel").then((m) => ({ default: m.PassPanel })),
+);
+const PassReturnPanel = lazy(() =>
+  import("@/components/admin/PassReturnPanel").then((m) => ({ default: m.PassReturnPanel })),
+);
+const BaseReturnPanel = lazy(() =>
+  import("@/components/admin/BaseReturnPanel").then((m) => ({ default: m.BaseReturnPanel })),
+);
+const ImportQueuePanel = lazy(() =>
+  import("@/components/admin/ImportQueuePanel").then((m) => ({ default: m.ImportQueuePanel })),
+);
+const ClubPaymentsPanel = lazy(() =>
+  import("@/components/admin/ClubPaymentsPanel").then((m) => ({ default: m.ClubPaymentsPanel })),
+);
+const PlacementPanel = lazy(() =>
+  import("@/components/admin/PlacementPanel").then((m) => ({ default: m.PlacementPanel })),
+);
+const ChatsPanel = lazy(() =>
+  import("@/components/admin/ChatsPanel").then((m) => ({ default: m.ChatsPanel })),
+);
+const TrustToolsPanel = lazy(() =>
+  import("@/components/admin/TrustToolsPanel").then((m) => ({ default: m.TrustToolsPanel })),
+);
+const TrustReviewPanel = lazy(() =>
+  import("@/components/admin/TrustReviewPanel").then((m) => ({ default: m.TrustReviewPanel })),
+);
+const AnalyticsPanel = lazy(() =>
+  import("@/components/admin/AnalyticsPanel").then((m) => ({ default: m.AnalyticsPanel })),
+);
+const MarketingPanel = lazy(() =>
+  import("@/components/admin/MarketingPanel").then((m) => ({ default: m.MarketingPanel })),
+);
+const HealthPanel = lazy(() =>
+  import("@/components/admin/HealthPanel").then((m) => ({ default: m.HealthPanel })),
+);
+const TeamPanel = lazy(() =>
+  import("@/components/admin/TeamPanel").then((m) => ({ default: m.TeamPanel })),
+);
+const FeatureFlagsPanel = lazy(() =>
+  import("@/components/admin/FeatureFlagsPanel").then((m) => ({ default: m.FeatureFlagsPanel })),
+);
+const AuditPanel = lazy(() =>
+  import("@/components/admin/AuditPanel").then((m) => ({ default: m.AuditPanel })),
+);
+const CuratedDropsPanel = lazy(() =>
+  import("@/components/admin/CuratedDropsPanel").then((m) => ({ default: m.CuratedDropsPanel })),
+);
+const ServicesAdmin = lazy(() =>
+  import("@/components/admin/ServicesAdmin").then((m) => ({ default: m.ServicesAdmin })),
+);
+const AutoMessagesPanel = lazy(() =>
+  import("@/components/admin/AutoMessagesPanel").then((m) => ({ default: m.AutoMessagesPanel })),
+);
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -354,83 +393,89 @@ function AdminWorkspace({
                   в «Команде».
                 </p>
               )}
-              {current === "inbox" ? (
-                <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
-              ) : current === "overview" ? (
-                onlyOverview ? null : (
-                  <OverviewPanel
-                    counts={counts}
-                    allowed={allowed}
-                    owner={owner}
-                    initData={initData}
-                    onGo={go}
-                    onNewProfile={() => {
-                      setNewProfile((n) => n + 1);
-                      go("profiles");
-                    }}
+              <Suspense
+                fallback={
+                  <p className={`${CARD} px-4 py-6 text-center text-ink-muted`}>Загрузка…</p>
+                }
+              >
+                {current === "inbox" ? (
+                  <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
+                ) : current === "overview" ? (
+                  onlyOverview ? null : (
+                    <OverviewPanel
+                      counts={counts}
+                      allowed={allowed}
+                      owner={owner}
+                      initData={initData}
+                      onGo={go}
+                      onNewProfile={() => {
+                        setNewProfile((n) => n + 1);
+                        go("profiles");
+                      }}
+                    />
+                  )
+                ) : current === "clients" ? (
+                  <ClientsAdmin openId={openClient} />
+                ) : current === "profiles" ? (
+                  <ProfilesAdmin
+                    key={`${newProfile}:${profileJump ?? ""}`}
+                    initialProfileId={profileJump ?? openProfile}
+                    startCreating={newProfile > 0}
                   />
-                )
-              ) : current === "clients" ? (
-                <ClientsAdmin openId={openClient} />
-              ) : current === "profiles" ? (
-                <ProfilesAdmin
-                  key={`${newProfile}:${profileJump ?? ""}`}
-                  initialProfileId={profileJump ?? openProfile}
-                  startCreating={newProfile > 0}
-                />
-              ) : current === "base" ? (
-                <div className="space-y-10">
-                  <PassPanel />
-                  <PassReturnPanel />
-                  <BaseReturnPanel />
-                </div>
-              ) : current === "imports" ? (
-                <ImportQueuePanel />
-              ) : current === "leads" ? (
-                <LeadsAdmin
-                  owner={owner}
-                  onOpenChat={allowed.has("inbox") ? openChat : undefined}
-                  onOpenProfile={allowed.has("profiles") ? openProfileEditor : undefined}
-                />
-              ) : current === "geo" ? (
-                <GeographyPanel owner={owner} />
-              ) : current === "placement" ? (
-                <div className="space-y-10">
-                  <ClubPaymentsPanel initData={initData} />
-                  <PlacementPanel initData={initData} />
-                </div>
-              ) : current === "chats" ? (
-                <ChatsPanel initData={initData} />
-              ) : current === "trust" ? (
-                <div className="space-y-4">
-                  <TrustToolsPanel initData={initData} />
-                  <TrustReviewPanel initData={initData} />
-                </div>
-              ) : current === "stats" ? (
-                <AnalyticsPanel initData={initData} />
-              ) : current === "marketing" ? (
-                <MarketingPanel owner={owner} perms={perms} />
-              ) : current === "health" ? (
-                <HealthPanel initData={initData} />
-              ) : current === "reviews" ? (
-                <ReviewsAdmin />
-              ) : current === "texts" ? (
-                <TextsAdmin />
-              ) : current === "team" ? (
-                <TeamPanel initData={initData} />
-              ) : current === "flags" ? (
-                <FeatureFlagsPanel />
-              ) : current === "audit" ? (
-                <AuditPanel />
-              ) : current === "drops" ? (
-                <CuratedDropsPanel />
-              ) : current === "settings" ? (
-                <SettingsAdmin />
-              ) : current === "services" ? (
-                <ServicesAdmin />
-              ) : current === "auto" ? (
-                <AutoMessagesPanel />
-              ) : null}
+                ) : current === "base" ? (
+                  <div className="space-y-10">
+                    <PassPanel />
+                    <PassReturnPanel />
+                    <BaseReturnPanel />
+                  </div>
+                ) : current === "imports" ? (
+                  <ImportQueuePanel />
+                ) : current === "leads" ? (
+                  <LeadsAdmin
+                    owner={owner}
+                    onOpenChat={allowed.has("inbox") ? openChat : undefined}
+                    onOpenProfile={allowed.has("profiles") ? openProfileEditor : undefined}
+                  />
+                ) : current === "geo" ? (
+                  <GeographyPanel owner={owner} />
+                ) : current === "placement" ? (
+                  <div className="space-y-10">
+                    <ClubPaymentsPanel initData={initData} />
+                    <PlacementPanel initData={initData} />
+                  </div>
+                ) : current === "chats" ? (
+                  <ChatsPanel initData={initData} />
+                ) : current === "trust" ? (
+                  <div className="space-y-4">
+                    <TrustToolsPanel initData={initData} />
+                    <TrustReviewPanel initData={initData} />
+                  </div>
+                ) : current === "stats" ? (
+                  <AnalyticsPanel initData={initData} />
+                ) : current === "marketing" ? (
+                  <MarketingPanel owner={owner} perms={perms} />
+                ) : current === "health" ? (
+                  <HealthPanel initData={initData} />
+                ) : current === "reviews" ? (
+                  <ReviewsAdmin />
+                ) : current === "texts" ? (
+                  <TextsAdmin />
+                ) : current === "team" ? (
+                  <TeamPanel initData={initData} />
+                ) : current === "flags" ? (
+                  <FeatureFlagsPanel />
+                ) : current === "audit" ? (
+                  <AuditPanel />
+                ) : current === "drops" ? (
+                  <CuratedDropsPanel />
+                ) : current === "settings" ? (
+                  <SettingsAdmin />
+                ) : current === "services" ? (
+                  <ServicesAdmin />
+                ) : current === "auto" ? (
+                  <AutoMessagesPanel />
+                ) : null}
+              </Suspense>
             </div>
           </div>
         </AdminLinksProvider>
