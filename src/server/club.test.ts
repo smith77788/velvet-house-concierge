@@ -74,6 +74,9 @@ describe("club invoice links", () => {
       }
     }
     expect(invoiceTitle(FOREVER_PLAN, "saint-petersburg")).toContain("навсегда");
+    // Never cut mid-word in other languages either.
+    expect(invoiceTitle(FOREVER_PLAN, "saint-petersburg", "en")).toBe("Saint Petersburg · forever");
+    expect(invoiceTitle(FOREVER_PLAN, "dubai", "en")).toBe("Access · Dubai · forever");
   });
 
   it("omits provider_token for Telegram Stars invoices", () => {

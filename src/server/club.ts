@@ -246,7 +246,10 @@ export function invoiceTitle(
       en: { month: "month", year: "year", forever: "forever" },
       ar: { month: "شهر", year: "سنة", forever: "دائم" },
     }[lang][plan.id];
-    return `${lang === "en" ? "Access" : "الوصول"} · ${where} · ${duration}`.slice(0, 32);
+    const title = `${lang === "en" ? "Access" : "الوصول"} · ${where} · ${duration}`;
+    // "Access · Saint Petersburg · forever" would be cut mid-word: drop the
+    // prefix first, as the Russian title does.
+    return title.length <= 32 ? title : `${where} · ${duration}`.slice(0, 32);
   }
   const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
   const duration = { month: "мес", year: "год", forever: "навсегда" }[plan.id];
