@@ -627,6 +627,9 @@
    stays an icon, so the brand name is not cut to "TRUMP …". */
 @media (min-width: 75rem) {
   .app-premium-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: auto;
     min-width: 6.2rem;
     gap: 0.4rem;
@@ -767,7 +770,8 @@
 
 /* Catalogue quick filters (phones): one swipeable row of cities + status. */
 .catalog-quick-row {
-  display: flex;
+  /* Shown below lg only (unlayered CSS would beat Tailwind's lg:hidden). */
+  display: none;
   align-items: center;
   gap: 0.5rem;
   overflow-x: auto;
@@ -781,6 +785,11 @@
 [dir="rtl"] .catalog-quick-row {
   -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 1.5rem), transparent);
   mask-image: linear-gradient(270deg, #000 calc(100% - 1.5rem), transparent);
+}
+@media (max-width: 1023.98px) {
+  .catalog-quick-row {
+    display: flex;
+  }
 }
 .catalog-quick-row::-webkit-scrollbar {
   display: none;
@@ -2049,6 +2058,15 @@
     width: 35rem;
     transform: translateX(-50%);
     border-radius: 1.25rem 1.25rem 0 0;
+  }
+  /* The shell's bottom layer already spans the screen: the embedded tab bar
+     is centred in it by margins. The fixed-bar offset above would shift it
+     half off the left edge (tablets, Telegram Desktop between 768–1023px). */
+  .app-tabbar--embedded {
+    left: auto;
+    transform: none;
+    width: min(100%, 35rem);
+    margin-inline: auto;
   }
   .app-tabbar-list {
     width: 100%;

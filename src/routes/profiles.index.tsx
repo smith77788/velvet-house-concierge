@@ -661,7 +661,7 @@ function ProfilesPage() {
       <div className="sticky top-[calc(var(--topbar-h)+var(--safe-top))] z-30 surface-blur border-y border-line">
         <div className="container-page">
           <div className="flex items-center gap-3 md:gap-6 h-14 md:h-16">
-            <div className="relative flex-1 md:max-w-xs">
+            <div className="relative flex-1 xl:flex-none xl:w-56 min-w-[9rem]">
               <Search
                 className="absolute start-0 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
                 strokeWidth={1.4}
@@ -698,7 +698,7 @@ function ProfilesPage() {
             </div>
 
             {/* Desktop inline filters */}
-            <div className="hidden md:flex items-center gap-5 lg:gap-7">
+            <div className="hidden xl:flex min-w-0 items-center gap-5 overflow-x-auto [scrollbar-width:none] py-1">
               <InlineSelect
                 value={city}
                 onChange={setCity}
@@ -766,7 +766,7 @@ function ProfilesPage() {
                 setFiltersOpen(true);
                 haptic.tap();
               }}
-              className="md:hidden relative inline-flex items-center gap-2 h-11 ps-4 pe-4 rounded-full border border-line-strong text-[0.875rem] text-ink active:bg-paper-2"
+              className="xl:hidden relative inline-flex items-center gap-2 h-11 ps-4 pe-4 rounded-full border border-line-strong text-[0.875rem] text-ink active:bg-paper-2"
               aria-haspopup="dialog"
               aria-expanded={filtersOpen}
               aria-label={
@@ -794,7 +794,7 @@ function ProfilesPage() {
       {cityOptions.length > 2 && (
         <div
           ref={quickRow}
-          className="md:hidden catalog-quick-row"
+          className="lg:hidden catalog-quick-row"
           role="group"
           aria-label={t("common.city")}
         >
@@ -893,7 +893,7 @@ function ProfilesPage() {
                   key={c.key}
                   className={
                     cityOptions.length > 2 && (c.key === "city" || c.key === "avail")
-                      ? "max-md:hidden"
+                      ? "max-lg:hidden"
                       : undefined
                   }
                 >
