@@ -129,6 +129,12 @@ function heightBandLabel(band: HeightBand, locale: string) {
   return `${band.replace("-", "–")} ${c.cm}`;
 }
 
+const NOTHING_LEFT: Record<string, string> = {
+  ru: "Ничего не найдено · сбросить фильтры",
+  en: "Nothing found · reset filters",
+  ar: "لا نتائج · إعادة ضبط الفلاتر",
+};
+
 const CLEAR_SEARCH: Record<string, string> = {
   ru: "Очистить поиск",
   en: "Clear search",
@@ -579,31 +585,38 @@ function ProfilesPage() {
   // Nothing found: which single condition, taken away, would bring profiles
   // back ("Without: English · 4 profiles"), so the guest is one tap from results.
   const relaxations: { key: string; label: string; count: number; clear: () => void }[] = [];
+  const busy = new Set(busyOnDay ?? []);
+  const countWith = (o: {
+    search: string;
+    city: string;
+    language: string;
+    availability: string;
+    travel: boolean;
+    freeOn: string;
+    age?: { min: number; max: number };
+    height?: { min: number; max: number };
+  }) =>
+    filterProfiles(all, o).filter(
+      (p) => !o.freeOn || (p.availability !== "unavailable" && !busy.has(p.id)),
+    ).length;
+  const now = {
+    search: layoutFix ?? search,
+    city,
+    language,
+    availability,
+    travel,
+    freeOn,
+    age: ageRange as { min: number; max: number } | undefined,
+    height: heightRange as { min: number; max: number } | undefined,
+  };
+  // How many profiles each sheet option would leave, the other filters kept
+  // ("Moscow 2", "French 0"): the guest sees dead ends before tapping them.
+  // Computed only while the sheet is open.
+  const facets = (key: "city" | "language" | "availability", options: Option[]) =>
+    filtersOpen && all.length > 0 && !towerActive && !favOnly
+      ? Object.fromEntries(options.map((o) => [o.value, countWith({ ...now, [key]: o.value })]))
+      : undefined;
   if (profiles.length === 0 && all.length > 0 && !towerActive && !favOnly) {
-    const busy = new Set(busyOnDay ?? []);
-    const countWith = (o: {
-      search: string;
-      city: string;
-      language: string;
-      availability: string;
-      travel: boolean;
-      freeOn: string;
-      age?: { min: number; max: number };
-      height?: { min: number; max: number };
-    }) =>
-      filterProfiles(all, o).filter(
-        (p) => !o.freeOn || (p.availability !== "unavailable" && !busy.has(p.id)),
-      ).length;
-    const now = {
-      search: layoutFix ?? search,
-      city,
-      language,
-      availability,
-      travel,
-      freeOn,
-      age: ageRange as { min: number; max: number } | undefined,
-      height: heightRange as { min: number; max: number } | undefined,
-    };
     const without: Record<string, Partial<typeof now>> = {
       city: { city: "all" },
       lang: { language: "all" },
@@ -1223,16 +1236,30 @@ function ProfilesPage() {
               )
             }
             footer={
-              <button
-                type="button"
-                onClick={() => {
-                  haptic.tap();
-                  setFiltersOpen(false);
-                }}
-                className="btn-primary w-full"
-              >
-                {t("catalog.show")} · {profiles.length}
-              </button>
+              profiles.length === 0 && hasAnyCriteria ? (
+                // Nothing left: the main button resets instead of showing an empty list.
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.tap();
+                    reset();
+                  }}
+                  className="btn-secondary w-full"
+                >
+                  {NOTHING_LEFT[locale] ?? NOTHING_LEFT.en}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.tap();
+                    setFiltersOpen(false);
+                  }}
+                  className="btn-primary w-full"
+                >
+                  {t("catalog.show")} · {profiles.length}
+                </button>
+              )
             }
           >
             <ChipGroup
@@ -1240,18 +1267,21 @@ function ProfilesPage() {
               value={city}
               onChange={setCity}
               options={cityOptions}
+              counts={facets("city", cityOptions)}
             />
             <ChipGroup
               label={t("common.language")}
               value={language}
               onChange={setLanguage}
               options={languageOptions}
+              counts={facets("language", languageOptions)}
             />
             <ChipGroup
               label={t("catalog.status")}
               value={availability}
               onChange={setAvailability}
               options={availabilityOptions}
+              counts={facets("availability", availabilityOptions)}
             />
             {ageOptions.length > 2 && (
               <ChipGroup
@@ -1297,11 +1327,14 @@ function ChipGroup({
   value,
   onChange,
   options,
+  counts,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: Option[];
+  /** Results each option would leave; a 0 is shown dimmed but stays tappable. */
+  counts?: Record<string, number>;
 }) {
   return (
     <fieldset>
@@ -1327,9 +1360,12 @@ function ChipGroup({
               haptic.select();
               onChange(o.value);
             }}
-            className="chip [--chip-h:2.75rem]"
+            className={`chip [--chip-h:2.75rem] gap-1.5 ${counts?.[o.value] === 0 && o.value !== value ? "opacity-45" : ""}`}
           >
             {o.label}
+            {counts && counts[o.value] !== undefined && (
+              <span className="tabular-nums opacity-60">{counts[o.value]}</span>
+            )}
           </button>
         ))}
       </div>

@@ -893,7 +893,11 @@ function ProfileDetail() {
         </div>
       </section>
 
-      <ProfileStepper id={profile.id} nameOf={(pid) => getProfile(profiles, pid)?.name} />
+      <ProfileStepper
+        id={profile.id}
+        nameOf={(pid) => getProfile(profiles, pid)?.name}
+        photoOf={(pid) => getProfile(profiles, pid)?.heroImageUrl}
+      />
 
       <Reviews profileId={profile.id} />
 
