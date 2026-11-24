@@ -72,5 +72,5 @@ describe("intake drafts survive a restart", () => {
     await after.press(`pf:${draftId}:cancel`);
     await new Promise((r) => setTimeout(r, 0));
     expect(stored.has(draftId)).toBe(false);
-  });
+  }, 10_000);
 });

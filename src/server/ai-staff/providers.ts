@@ -156,6 +156,16 @@ type CallFail = {
 
 type CallInput = { system: string; user: string; json: boolean; timeoutMs: number };
 
+type ClaudeErrorShape = {
+  headers?: { get?: (name: string) => string | null };
+  message?: unknown;
+  status?: unknown;
+};
+
+function claudeErrorShape(value: unknown): ClaudeErrorShape {
+  return typeof value === "object" && value !== null ? (value as ClaudeErrorShape) : {};
+}
+
 async function callOpenAiCompatible(
   p: ProviderDef,
   model: string,
@@ -217,7 +227,10 @@ async function callClaude(
   model: string,
   input: CallInput,
 ): Promise<CallOk | CallFail> {
-  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  // Keep the free providers usable in lightweight installs that omit the paid
+  // Claude SDK. Production installs declare the package in package.json.
+  const anthropicModule = "@anthropic-ai/sdk" as string;
+  const { default: Anthropic } = await import(/* @vite-ignore */ anthropicModule);
   const client = new Anthropic({ apiKey: p.key, timeout: input.timeoutMs, maxRetries: 1 });
   try {
     const msg = await client.messages.create({
@@ -229,13 +242,14 @@ async function callClaude(
     });
     if (msg.stop_reason === "refusal") return { ok: false, refused: true, error: "отказ модели" };
     const text = msg.content
-      .flatMap((b) => (b.type === "text" ? [b.text] : []))
+      .flatMap((b: { type: string; text?: string }) => (b.type === "text" ? [b.text] : []))
       .join("")
       .trim();
     return text ? { ok: true, text } : { ok: false, error: "пустой ответ" };
   } catch (e) {
+    const error = claudeErrorShape(e);
     if (e instanceof Anthropic.RateLimitError) {
-      const ra = e.headers?.get?.("retry-after") ?? null;
+      const ra = error.headers?.get?.("retry-after") ?? null;
       return {
         ok: false,
         cool: { scope: "provider", ms: retryAfterMs(ra, "") },
@@ -252,13 +266,13 @@ async function callClaude(
       return {
         ok: false,
         cool: { scope: "model", ms: 60 * 60_000 },
-        error: `модель: ${e.message.slice(0, 120)}`,
+        error: `модель: ${String(error.message ?? "ошибка").slice(0, 120)}`,
       };
     if (e instanceof Anthropic.APIError)
       return {
         ok: false,
         cool: { scope: "provider", ms: 15_000 },
-        error: `HTTP ${e.status ?? "?"}`,
+        error: `HTTP ${String(error.status ?? "?")}`,
       };
     return { ok: false, cool: { scope: "provider", ms: 15_000 }, error: "сеть" };
   }
