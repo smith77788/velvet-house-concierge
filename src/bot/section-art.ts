@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { cachedFileId, forgetFileId, rememberFileId } from "@/server/tg-file-cache";
 import type { Bot, Context } from "grammy";
 import { isKeptMessage, keepMessage, screenPart } from "./screen";
 
@@ -191,7 +192,6 @@ type Payload = Record<string | symbol, unknown>;
 type Result = { ok: boolean; result?: unknown; description?: string };
 type Turn = { chat: number; section: SectionArt; used: boolean; done: boolean; ctx: Context };
 const active = new AsyncLocalStorage<Turn>();
-const files = new Map<string, string>();
 const inline = (p: Payload) =>
   Array.isArray((p.reply_markup as { inline_keyboard?: unknown } | undefined)?.inline_keyboard);
 
@@ -231,7 +231,7 @@ export function registerSectionArt(
     if (!url) return prev(method, payload, signal);
     turn.used = true;
     const cacheKey = `${turn.ctx.me.id}:${url}`;
-    const photo = files.get(cacheKey) ?? url;
+    const photo = (await cachedFileId(cacheKey)) ?? url;
     const call = (name: string, body: Payload) =>
       (prev as unknown as (m: string, b: Payload, s: unknown) => Promise<Result>)(
         name,
@@ -242,14 +242,10 @@ export function registerSectionArt(
       const id = (res.result as { photo?: { file_id: string }[] } | undefined)?.photo?.at(
         -1,
       )?.file_id;
-      if (id) {
-        files.delete(cacheKey);
-        files.set(cacheKey, id);
-        if (files.size > 200) files.delete(files.keys().next().value!);
-      }
+      if (id) rememberFileId(cacheKey, id);
     };
     const fallback = () => {
-      files.delete(cacheKey);
+      forgetFileId(cacheKey);
       return prev(method, payload, signal);
     };
     const part = (body: Payload) => (isKeptMessage(p) ? keepMessage(body) : screenPart(body));

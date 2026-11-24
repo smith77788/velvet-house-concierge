@@ -1,5 +1,6 @@
 import type { Context, InlineKeyboard } from "grammy";
 import type { Message } from "grammy/types";
+import { cachedFileId, forgetFileId, rememberFileId } from "@/server/tg-file-cache";
 
 // Static, generated administrative artwork: no generation API, secret or
 // per-message cost. Telegram keeps a reusable file_id after the first upload.
@@ -19,8 +20,6 @@ export function adminIllustrationUrl(
   }
 }
 
-const files = new Map<string, string>();
-
 /** False means the caller must render its normal text screen instead. */
 export async function showAdminIllustration(
   ctx: Context,
@@ -31,15 +30,12 @@ export async function showAdminIllustration(
   // Never truncate administrative data just to fit a decorative image.
   if (!screen.image || screen.text.length > 1024) return false;
   const key = `${ctx.me.id}:${screen.image}`;
-  const photo = files.get(key) ?? screen.image;
+  const photo = (await cachedFileId(key)) ?? screen.image;
   const opts = { caption: screen.text, parse_mode: "HTML" as const, reply_markup: screen.kb };
   const remember = (message: Message | true) => {
     if (message === true) return;
     const id = message.photo?.at(-1)?.file_id;
-    if (!id) return;
-    files.delete(key);
-    files.set(key, id);
-    if (files.size > 100) files.delete(files.keys().next().value!);
+    if (id) rememberFileId(key, id);
   };
 
   if (edit && ctx.callbackQuery?.message && "photo" in ctx.callbackQuery.message) {
@@ -62,7 +58,7 @@ export async function showAdminIllustration(
     return true;
   } catch {
     // A stale file_id or unavailable asset must never strand navigation.
-    files.delete(key);
+    forgetFileId(key);
     console.warn("[admin-illustration] photo unavailable; using text screen");
     return false;
   }
