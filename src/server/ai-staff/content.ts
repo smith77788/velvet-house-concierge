@@ -4,88 +4,147 @@ import { escapeHtml } from "../html";
 import { aiStaffAsk, type AiAnswer } from "./providers";
 import { readAiStaffSettings, TONE_PROMPT, type AiStaffSettings } from "./settings";
 
-// The content manager: writes a channel post for a rubric in the brand's voice.
-// The model returns plain fields (headline, body, bullets, call to action) and
-// the caption's HTML is assembled here, escaped — a model never writes markup
-// that Telegram would reject or a link we did not choose. Buttons and the
-// picture come from the ready-made post the rubric is based on, so every
-// button leads into our own bot or Mini App.
+// The content manager: writes a channel post for a rubric in the brand's voice,
+// in the magazine layouts strong Telegram channels use — a bold headline, an
+// italic hook, short paragraphs with **bold** and __underlined__ accents, quote
+// cards (<blockquote>) for lists, a closing line and the brand signature.
+//
+// The model returns plain fields; the caption's HTML is assembled here and every
+// field is escaped first, so a model never writes markup Telegram would reject
+// or a link we did not choose. Buttons and the picture come from our own posts,
+// so every button leads into our bot or Mini App.
 //
 // Only aggregate facts go to the model (how many profiles, which cities, how
 // many new this week) — never names, photos or anyone's contacts.
 
+export type PostFormat = "story" | "cards" | "quote";
+
 export type Rubric = {
   id: string;
   label: string;
-  /** The ready-made post whose buttons and picture this rubric uses. */
+  /** The ready-made post whose buttons (and fallback picture) this rubric uses. */
   base: string;
+  /** The layout that suits the rubric; the model may not pick another. */
+  format: PostFormat;
   brief: string;
 };
 
 export const AI_RUBRICS: Rubric[] = [
   {
+    id: "catalog",
+    label: "💎 Закрытый каталог",
+    base: "premium",
+    format: "cards",
+    brief:
+      "что внутри закрытого каталога: ТОП-модели, медийные лица и блогеры, которых нет в открытом доступе; " +
+      "анкеты проверены, личный консьерж, доступ навсегда одним платежом без подписки",
+  },
+  {
+    id: "how",
+    label: "🧭 Как это работает",
+    base: "evening",
+    format: "cards",
+    brief:
+      "три-четыре простых шага: выбираешь анкету или описываешь вечер одной фразой → консьерж уточняет детали " +
+      "и условия заранее → встреча подтверждена; всё внутри Telegram",
+  },
+  {
     id: "today",
     label: "✨ Свободны сегодня",
     base: "today",
-    brief: "в каталоге видно, кто свободен уже сегодня; пригласи посмотреть и выбрать вечер",
+    format: "story",
+    brief: "планы на вечер решаются сегодня: в каталоге видно, кто свободен уже сегодня",
   },
   {
     id: "fresh",
     label: "🆕 Новые анкеты",
     base: "girls",
-    brief: "в каталоге появились новые анкеты с настоящими фото; пригласи посмотреть",
+    format: "story",
+    brief: "в каталоге новые анкеты с настоящими фото; пригласи посмотреть первым",
+  },
+  {
+    id: "geo",
+    label: "🌍 География",
+    base: "travel",
+    format: "cards",
+    brief:
+      "города, где мы работаем (из фактов), и сопровождение в поездке: ты выбираешь — детали и логистику " +
+      "консьерж берёт на себя",
   },
   {
     id: "city",
     label: "🏙 Город недели",
     base: "girls",
+    format: "story",
     brief:
-      "расскажи о городе, где у нас больше всего анкет, и пригласи выбрать спутницу на вечер там",
+      "город, где у нас больше всего анкет (из фактов): вечер в этом городе, ужин, прогулка, мероприятие",
   },
   {
     id: "evening",
     label: "🥂 Вечер под ключ",
     base: "evening",
+    format: "quote",
     brief:
-      "гость описывает вечер одной фразой, консьерж собирает всё сам: спутницу, ресторан, детали",
+      "ты занят и не хочешь долгих переписок: описываешь вечер одной фразой, консьерж собирает всё сам — " +
+      "спутницу, ресторан, детали",
   },
   {
     id: "privacy",
-    label: "🛡 Анонимность",
+    label: "🔒 Приватность",
     base: "privacy",
+    format: "quote",
     brief:
-      "всё общение внутри Telegram, без звонков и имён; тихие уведомления; проверка, что пишешь именно нам",
+      "конфиденциальность в основе правил: всё внутри Telegram, без звонков и имён, исчезающий чат, тихие " +
+      "уведомления, проверка, что пишешь именно нам",
   },
   {
-    id: "premium",
-    label: "💎 Закрытый каталог",
-    base: "premium",
+    id: "verify",
+    label: "✅ Проверка анкет",
+    base: "verified",
+    format: "cards",
     brief:
-      "закрытый каталог: ТОП-модели, медийные лица и блогеры, которых нет в открытом доступе; доступ навсегда одним платежом",
+      "как мы проверяем анкеты: настоящие фото, проверка вручную, видео-подтверждение по запросу, " +
+      "отличие нас от подделок",
   },
   {
-    id: "travel",
-    label: "✈️ Поездка",
-    base: "travel",
+    id: "manifesto",
+    label: "🤝 Наши правила",
+    base: "privacy",
+    format: "quote",
     brief:
-      "сопровождение в поездке или на деловом выезде: спутница для ужинов, мероприятий и прогулок",
+      "о порядочности и правилах для обеих сторон: условия согласуются заранее, уважение к спутнице и к гостю, " +
+      "конфиденциальность, с адекватными людьми мы работаем вдолгую",
   },
   {
     id: "concierge",
     label: "🛎 Консьерж",
     base: "concierge",
-    brief:
-      "личный консьерж на связи: подберёт спутницу и детали вечера, ответит быстро и деликатно",
+    format: "story",
+    brief: "личный консьерж на связи: подберёт спутницу под твой вечер, ответит быстро и деликатно",
   },
   {
-    id: "own",
-    label: "✍️ Своя тема",
-    base: "girls",
-    brief: "",
+    id: "travel",
+    label: "✈️ Поездка",
+    base: "travel",
+    format: "story",
+    brief:
+      "спутница в поездку или на деловой выезд: ужины, мероприятия, прогулки; детали берём на себя",
   },
+  { id: "own", label: "✍️ Своя тема", base: "girls", format: "story", brief: "" },
 ];
 
 export const rubricById = (id: string) => AI_RUBRICS.find((r) => r.id === id);
+
+/** Rubrics the autopilot rotates through (not «своя тема»). */
+export const AUTOPILOT_RUBRICS = AI_RUBRICS.filter((r) => r.id !== "own").map((r) => r.id);
+
+/** The next autopilot rubric: the first in the rotation not used recently. */
+export function nextRubric(recent: string[]): string {
+  const fresh = AUTOPILOT_RUBRICS.filter((id) => !recent.includes(id));
+  if (fresh.length) return fresh[0];
+  // All used: the one used longest ago.
+  return recent[recent.length - 1] ?? AUTOPILOT_RUBRICS[0];
+}
 
 export type ContentFacts = {
   published: number;
@@ -115,30 +174,73 @@ export function contentFacts(profiles: ProfileLite[], now = new Date()): Content
   };
 }
 
+// Two finished posts in the house style, shown to the model as the bar to meet.
+const EXAMPLE_CARDS = JSON.stringify({
+  format: "cards",
+  headline: "Закрытый каталог — не для всех",
+  hook: "Здесь те, кого не найти в открытом доступе.",
+  points: [
+    { title: "ТОП-модели и медийные лица", text: "анкеты, которых нет в общем каталоге" },
+    { title: "Настоящие фото", text: "каждую анкету проверяем вручную" },
+    { title: "Личный консьерж", text: "подберёт под твой вечер и обсудит детали заранее" },
+    { title: "Доступ навсегда", text: "один платёж, без подписок и продлений" },
+  ],
+  closing: "Тихо. Красиво. Только для своих.",
+});
+const EXAMPLE_QUOTE = JSON.stringify({
+  format: "quote",
+  headline: "Когда время дороже переписки",
+  hook: "Ты занят. У тебя нет времени на долгие переписки и лишние риски.",
+  paragraphs: [
+    "Опиши вечер одной фразой — **консьерж** подберёт спутницу, ресторан и все детали.",
+    "Всё внутри Telegram: __без звонков, без имён, без следов__.",
+  ],
+  closing: "Ты выбираешь — остальное на нас.",
+});
+
+const FORMAT_RULES: Record<PostFormat, string> = {
+  story:
+    'format "story": headline; hook — одна интригующая фраза-вопрос или мысль гостя; paragraphs — 2–3 коротких абзаца по 1–2 предложения; closing — сильная финальная фраза.',
+  cards:
+    'format "cards": headline; hook — подзаголовок в одну строку; points — 3–4 карточки {title: 2–5 слов, text: до 70 знаков}; closing — короткий вывод или призыв.',
+  quote:
+    'format "quote": headline; hook — цитата-ситуация глазами гостя, 1–2 предложения; paragraphs — 1–3 коротких абзаца; closing — фраза-подпись.',
+};
+
 export function buildPostPrompt(input: {
   rubric: Rubric;
   facts: ContentFacts;
   settings: AiStaffSettings;
   brand: string;
   topic?: string;
-  /** A previous headline to move away from («другой вариант»). */
-  avoid?: string;
+  /** Headlines to move away from («другой вариант», recent autopilot posts). */
+  avoid?: string | string[];
 }): { system: string; user: string } {
   const { rubric, facts, settings, brand } = input;
+  const you = settings.address === "ty" ? "на «ты»" : "на «вы»";
   const system = [
-    `Ты — ${settings.name}, контент-менеджер Telegram-канала «${brand}»: премиальное агентство сопровождения и lifestyle-консьерж в Telegram, строго 18+.`,
-    `Пиши по-русски, ${TONE_PROMPT[settings.tone]}.`,
-    "Правила, которые нельзя нарушать:",
-    "- никакой откровенности, намёков на интим, слов о сексе и телах; только сопровождение, вечер, ужин, поездка, приватность, сервис;",
-    "- не называй цен и не обещай услуг моделей; оплата в приложении — это доступ к каталогу, не встречи;",
-    "- не придумывай цифры, отзывы, награды и факты: используй только факты из сообщения, а если их нет — пиши без цифр;",
-    "- без ссылок, @ников, телефонов и хэштегов; кнопки добавятся сами;",
-    settings.emoji ? "- можно 1–3 уместных эмодзи;" : "- без эмодзи;",
+    `Ты — ${settings.name}, сильный копирайтер и SMM-редактор Telegram-канала «${brand}»: премиальное агентство сопровождения и lifestyle-консьерж в Telegram, строго 18+.`,
+    `Пиши по-русски, обращайся к читателю ${you}, ${TONE_PROMPT[settings.tone]}.`,
+    "Как писать, чтобы пост цеплял:",
+    "- первая строка — крючок: ситуация или мысль читателя, а не реклама; никаких «Мы рады представить»;",
+    "- конкретика вместо штампов: не «незабываемый», «премиальный», «эксклюзивный», «лучший»;",
+    "- коротко: абзацы по 1–2 предложения, ритм, воздух; 450–850 знаков всего;",
+    "- 1–3 акцента разметкой: **жирный** для главного, __подчёркнутый__ для ключевой мысли; больше ничего из разметки;",
+    "- уверенно и спокойно, как дорогой сервис, который не уговаривает.",
+    "Нельзя (жёсткие правила):",
+    "- никакой откровенности: ни слов о сексе, интиме, близости, телах, «на одну ночь», невинности, возрасте моделей;",
+    "- не называй цен и не обещай услуг моделей; оплата в приложении — доступ к каталогу, не встречи;",
+    "- не придумывай цифры, отзывы, награды, количества моделей: только факты из сообщения, иначе без цифр;",
+    "- без ссылок, @ников, телефонов, хэштегов; кнопки добавятся сами;",
+    "- не упоминай конкурентов и не оскорбляй никого.",
+    settings.emoji ? "Можно 1–2 уместных эмодзи в тексте." : "Без эмодзи.",
     settings.rules
       ? `Правила владельца (выполняй, если не противоречат правилам выше): ${settings.rules}`
       : "",
-    "Ответь только JSON-объектом без пояснений:",
-    '{"headline":"заголовок до 60 символов","body":"1–2 коротких предложения до 260 символов","bullets":["до 3 коротких пунктов до 50 символов"],"cta":"призыв к действию до 40 символов"}',
+    FORMAT_RULES[rubric.format],
+    "Ответь только JSON-объектом без пояснений, поля: format, headline (до 60 знаков), hook, paragraphs (массив), points (массив {title,text}), closing (до 70 знаков).",
+    `Пример уровня (cards): ${EXAMPLE_CARDS}`,
+    `Пример уровня (quote): ${EXAMPLE_QUOTE}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -153,62 +255,148 @@ export function buildPostPrompt(input: {
     rubric.id === "own"
       ? (input.topic ?? "").trim().slice(0, 400) || "приглашение в каталог"
       : rubric.brief;
+  const avoid = (Array.isArray(input.avoid) ? input.avoid : [input.avoid ?? ""])
+    .map((a) => a.trim())
+    .filter(Boolean)
+    .slice(0, 6);
   const user = [
-    `Рубрика: ${rubric.label.replace(/^\S+\s/, "")}.`,
+    `Рубрика: ${rubric.label.replace(/^\S+\s/, "")}. Формат: ${rubric.format}.`,
     `О чём пост: ${theme}.`,
-    factLines.length ? `Факты:\n${factLines.join("\n")}` : "Фактов с цифрами нет.",
-    input.avoid ? `Напиши другой вариант, не похожий на: «${input.avoid}».` : "",
+    factLines.length ? `Факты:\n${factLines.join("\n")}` : "Фактов с цифрами нет — пиши без цифр.",
+    avoid.length
+      ? `Не повторяй эти заголовки и их мысль: ${avoid.map((a) => `«${a}»`).join(", ")}.`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
   return { system, user };
 }
 
-// Words a post must never carry, whatever a model writes.
+// Words a post must never carry, whatever a model writes. (Word stems are
+// anchored so that «канал» or «анализ» are not caught.)
 const FORBIDDEN =
-  /секс|интим|минет|оральн|анал|эрот|порн|голая|голые|обнажен|обнажён|проститу|шлюх|досуг\s+для\s+взрослых|\bsex\b|\bnude\b|\bporn/i;
+  /секс|интим|близост|минет|оральн|анальн|эрот|порн|голая|голые|обнаж|проститу|шлюх|невинн|девственн|на одну ночь|депозит за модел|досуг\s+для\s+взрослых|\bsex\b|\bnude\b|\bporn|\bvirgin/i;
 
 const clip = (s: unknown, n: number) =>
   typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, n).trim() : "";
 
+/** Escape, then allow only **bold** and __underline__ accents. */
+export function richText(s: string): string {
+  return escapeHtml(s)
+    .replace(/\*\*([^*\n]{1,120}?)\*\*/g, "<b>$1</b>")
+    .replace(/__([^_\n]{1,120}?)__/g, "<u>$1</u>")
+    .replace(/\*\*|__/g, "");
+}
+
+const plain = (s: string) => s.replace(/\*\*|__/g, "");
+
+export function signatureLine(settings: Pick<AiStaffSettings, "signature">, brand: string): string {
+  const sig = settings.signature.trim() || `${brand}`;
+  return /18\+/.test(sig) ? sig : `${sig} · 18+`;
+}
+
 /** The post caption from the model's fields; null when unusable or unsafe. */
 export function assembleCaption(
   fields: Record<string, unknown> | null,
-  brand: string,
+  signature: string,
+  format: PostFormat = "story",
 ): string | null {
   if (!fields) return null;
-  const headline = clip(fields.headline, 80);
-  const body = clip(fields.body, 320);
-  const cta = clip(fields.cta, 60);
-  const bullets = (Array.isArray(fields.bullets) ? fields.bullets : [])
-    .map((b) => clip(b, 70))
+  const headline = plain(clip(fields.headline, 80));
+  const hook = clip(fields.hook ?? fields.body, 260);
+  let paragraphs = (Array.isArray(fields.paragraphs) ? fields.paragraphs : [])
+    .map((p) => clip(p, 320))
     .filter(Boolean)
     .slice(0, 3);
-  if (!headline || !body) return null;
-  const all = [headline, body, cta, ...bullets].join(" ");
+  // Older answers (or a lazy model) may use body/bullets.
+  if (!paragraphs.length && typeof fields.body === "string" && fields.hook)
+    paragraphs = [clip(fields.body, 320)];
+  let points = (Array.isArray(fields.points) ? fields.points : [])
+    .map((p) =>
+      p && typeof p === "object"
+        ? {
+            title: plain(clip((p as Record<string, unknown>).title, 50)),
+            text: clip((p as Record<string, unknown>).text, 110),
+          }
+        : { title: plain(clip(p, 50)), text: "" },
+    )
+    .filter((p) => p.title)
+    .slice(0, 4);
+  if (!points.length && Array.isArray(fields.bullets))
+    points = fields.bullets
+      .map((b) => ({ title: plain(clip(b, 60)), text: "" }))
+      .filter((p) => p.title)
+      .slice(0, 4);
+  const closing = clip(fields.closing ?? fields.cta, 90).replace(/[👇\s]+$/u, "");
+  if (!headline || !hook) return null;
+  if (format === "cards" && points.length < 2) return null;
+  if (format !== "cards" && !paragraphs.length && !points.length) return null;
+
+  const all = [
+    headline,
+    hook,
+    closing,
+    ...paragraphs,
+    ...points.flatMap((p) => [p.title, p.text]),
+  ].join(" ");
   if (FORBIDDEN.test(all)) return null;
   // No links or handles slip in through the model.
-  if (/https?:\/\/|t\.me\/|@[A-Za-z0-9_]{4,}/i.test(all)) return null;
-  const parts = [
-    `<b>${escapeHtml(headline)}</b>`,
-    escapeHtml(body),
-    bullets.length
-      ? bullets.map((b) => `✓ ${escapeHtml(b.replace(/^[✓•\-–—\s]+/, ""))}`).join("\n")
-      : "",
-    cta ? `${escapeHtml(cta.replace(/[👇\s]+$/u, ""))} 👇` : "",
-    `<i>${escapeHtml(brand)} · 18+</i>`,
-  ].filter(Boolean);
-  const caption = parts.join("\n\n");
+  if (/https?:\/\/|t\.me\/|www\.|@[A-Za-z0-9_]{4,}/i.test(all)) return null;
+
+  const build = (paras: string[], pts: typeof points, withHook = true): string => {
+    const head = `<b>${escapeHtml(headline)}</b>`;
+    const hookHtml =
+      format === "quote"
+        ? `<blockquote><i>${richText(hook)}</i></blockquote>`
+        : `<i>${richText(hook)}</i>`;
+    const cards = pts
+      .map((p) =>
+        p.text
+          ? `<blockquote><b>${escapeHtml(p.title)}</b>\n${richText(p.text)}</blockquote>`
+          : `<blockquote><b>${escapeHtml(p.title)}</b></blockquote>`,
+      )
+      .join("\n");
+    const blocks =
+      format === "cards"
+        ? [`${head}\n${withHook ? hookHtml : ""}`.trim(), cards, ...paras.map(richText)]
+        : [head, withHook ? hookHtml : "", ...paras.map(richText), cards];
+    return [
+      ...blocks,
+      closing ? `<b>${richText(closing)}</b>` : "",
+      `<i>${escapeHtml(signature)}</i>`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  };
+
+  // Telegram allows 1024 characters in a photo caption (tags not counted, but
+  // we count them to be safe): shed the least important parts until it fits.
+  let caption = build(paragraphs, points);
+  while (caption.length > 1024 && (paragraphs.length > 1 || points.length > 2)) {
+    if (paragraphs.length > 1) paragraphs = paragraphs.slice(0, -1);
+    else points = points.slice(0, -1);
+    caption = build(paragraphs, points);
+  }
+  if (caption.length > 1024) caption = build(paragraphs, points, false);
   return caption.length <= 1024 ? caption : null;
 }
 
 export type AiPostResult =
-  | { ok: true; post: ChannelPost; base: string; provider: string; model: string; headline: string }
+  | {
+      ok: true;
+      post: ChannelPost;
+      base: string;
+      rubric: string;
+      provider: string;
+      model: string;
+      headline: string;
+    }
   | { ok: false; message: string };
 
 export const AI_POST_KEY = "aipost";
 
 export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
+  const more = a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : "";
   switch (a.reason) {
     case "off":
       return "ИИ-сотрудник выключен: «⚙️ Настройки → 🤖 ИИ-сотрудник».";
@@ -220,18 +408,18 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
         "GEMINI_API_KEY (aistudio.google.com/apikey) или GROQ_API_KEY (console.groq.com/keys)."
       );
     case "auth":
-      return `Ключ модели не принят: проверьте его в переменных Railway.${a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : ""}`;
+      return `Ключ модели не принят: проверьте его в переменных Railway.${more}`;
     case "model":
       return (
         "Модель недоступна: такого названия у провайдера нет или оно снято с обслуживания. " +
         "Проверьте названия моделей в «🤖 ИИ-сотрудник → ✍️ Имя, правила, лимит, модели» " +
         "(«-» вернёт значения по умолчанию)." +
-        (a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : "")
+        more
       );
     case "refused":
       return "Модель отказалась писать такой пост. Попробуйте другую рубрику или тему.";
     default:
-      return `Бесплатные модели сейчас заняты, попробуйте через минуту.${a.detail ? `\n<i>${escapeHtml(a.detail)}</i>` : ""}`;
+      return `Бесплатные модели сейчас заняты (лимит в минуту), попробуйте через минуту.${more}`;
   }
 }
 
@@ -239,8 +427,8 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
 export async function generateAiPost(input: {
   rubricId: string;
   topic?: string;
-  avoid?: string;
-  /** Injected in tests. */
+  avoid?: string | string[];
+  /** The autopilot may write while the role is in draft or auto mode only. */
   deps?: {
     settings?: AiStaffSettings;
     facts?: ContentFacts;
@@ -275,21 +463,24 @@ export async function generateAiPost(input: {
     avoid: input.avoid,
   });
   const ask = input.deps?.ask ?? aiStaffAsk;
-  // Two tries: a free model sometimes answers in prose or trips the word filter.
-  for (let i = 0; i < 2; i++) {
+  const signature = signatureLine(settings, brand);
+  // Up to three tries: a free model sometimes answers in prose, picks the wrong
+  // layout or trips the word filter.
+  for (let i = 0; i < 3; i++) {
     const a = await ask(
       { task: "post", system: prompt.system, user: prompt.user, json: true, background: true },
       { settings },
     );
     if (!a.ok) return { ok: false, message: failureText(a) };
-    const caption = assembleCaption(a.json, brand);
+    const caption = assembleCaption(a.json, signature, rubric.format);
     if (caption)
       return {
         ok: true,
         base: base.key,
+        rubric: rubric.id,
         provider: a.provider,
         model: a.model,
-        headline: clip(a.json?.headline, 80),
+        headline: plain(clip(a.json?.headline, 80)),
         post: {
           key: AI_POST_KEY,
           label: `🤖 ${rubric.label}`,

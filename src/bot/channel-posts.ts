@@ -1,22 +1,21 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
-import type { InlineKeyboardButton } from "grammy/types";
-import { getSettings, listPhotos, listProfiles } from "@/server/db";
+import { getSettings } from "@/server/db";
 import { channelChatId, channelPostUrl, channelUrl } from "@/server/channel";
 import { hasPerm } from "@/server/telegram-auth";
-import { UPLOAD_DIR } from "@/server/uploads";
 import { PROMO_CARD_KEYS, PROMO_GEN_PROMPT, photoPoster, promoCardJpeg } from "@/server/promo-card";
 import { generateBackground, imageGenAvailable } from "@/server/image-gen";
 import { deleteSavedPost, getSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
 import { cancelScheduledPost, listScheduledPosts, schedulePost } from "@/server/scheduled-posts";
 import { formatMoscow, parseScheduleTime } from "@/lib/schedule-time";
 import { AI_POST_KEY, AI_RUBRICS, generateAiPost, rubricById } from "@/server/ai-staff/content";
+import { CHANNEL_POSTS, type ChannelPost as Post } from "@/lib/channel-post-copy";
 import {
-  CHANNEL_POSTS,
-  type ChannelPost as Post,
-  type PostButton as Btn,
-} from "@/lib/channel-post-copy";
+  aiPostPicture,
+  catalogueCover,
+  postMarkup,
+  randomCover,
+  readyPicture,
+} from "./post-pictures";
 import { keepMessage } from "./screen";
 import { recordBotError } from "./status";
 
@@ -58,50 +57,6 @@ function postOf(uid: number | undefined, key: string): Post | undefined {
   return byKey.get(key);
 }
 
-/** A guest-facing button → a URL into the bot (Mini App section or a start param). */
-function postMarkup(
-  botUsername: string,
-  post: Post,
-): { inline_keyboard: InlineKeyboardButton[][] } {
-  const url = (b: Btn) =>
-    "app" in b
-      ? `https://t.me/${botUsername}?startapp=${b.app}`
-      : `https://t.me/${botUsername}?start=${b.start}`;
-  return {
-    inline_keyboard: post.buttons.map((row) => row.map((b) => ({ text: b.text, url: url(b) }))),
-  };
-}
-
-/** Read a photo's bytes, whether it is a remote URL or an uploaded file. */
-async function loadPhotoBytes(fileName: string): Promise<Buffer | null> {
-  try {
-    if (/^https:\/\//i.test(fileName)) {
-      const res = await fetch(fileName, { signal: AbortSignal.timeout(20_000) });
-      return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
-    }
-    return await fs.readFile(path.join(UPLOAD_DIR, path.basename(fileName)));
-  } catch {
-    return null;
-  }
-}
-
-/** The cover bytes of a published profile, skipping one id (for «другая анкета»). */
-async function catalogueCover(
-  excludeId?: string,
-): Promise<{ bytes: Buffer; name: string; id: string } | null> {
-  const published = (await listProfiles({ onlyPublished: true }).catch(() => [])).filter(
-    (p) => !p.private && p.id !== excludeId,
-  );
-  // Deterministic rotation so «другая анкета» keeps moving through the catalogue.
-  for (const p of published) {
-    const [cover] = await listPhotos(p.id).catch(() => []);
-    if (!cover) continue;
-    const bytes = await loadPhotoBytes(cover.file_name);
-    if (bytes) return { bytes, name: p.name, id: p.id };
-  }
-  return null;
-}
-
 // What the admin last built, reused verbatim on publish (so an AI image or a
 // sent photo is not regenerated). Per admin; short-lived.
 const lastBuilt = new Map<number, { key: string; jpg: Buffer; at: number }>();
@@ -128,20 +83,6 @@ const SCHEDULE_WAIT_MS = 5 * 60_000;
 
 async function brandedFromPhoto(key: string, photo: Buffer): Promise<Buffer | null> {
   return PROMO_CARD_KEYS.includes(key) ? photoPoster(photo) : null;
-}
-
-/** The static inline poster for a key, fetched from the site; null on any failure. */
-async function readyPicture(webAppUrl: string, key: string): Promise<Buffer | null> {
-  if (!/^https:\/\//.test(webAppUrl)) return null;
-  try {
-    const res = await fetch(`${webAppUrl.replace(/\/+$/, "")}/promo/${key}.jpg`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) return null;
-    return Buffer.from(await res.arrayBuffer());
-  } catch {
-    return null;
-  }
 }
 
 const listScreen = (reach?: Map<string, { shares: number; opens: number }>) => {
@@ -396,7 +337,7 @@ export function registerChannelPosts(
       headline: res.headline,
       at: Date.now(),
     });
-    const jpg = (await readyPicture(opts.webAppUrl, res.base)) ?? (await promoCardJpeg(res.base));
+    const jpg = await aiPostPicture(opts.webAppUrl, res.base);
     if (!jpg) return void (await ctx.reply("Не удалось подготовить изображение."));
     await ctx.reply(
       `🤖 Черновик от ИИ (${res.provider} · ${res.model}). Проверьте текст перед публикацией.`,
@@ -408,7 +349,7 @@ export function registerChannelPosts(
       jpg,
       new InlineKeyboard()
         .text("↻ Другой текст", "cp:air")
-        .text("🖼 Фото из анкеты", "cp:aiph")
+        .text("🖼 Другое фото", "cp:aiph")
         .row()
         .text("📷 Своё фото", `cp:photo:${AI_POST_KEY}`),
     );
@@ -462,8 +403,8 @@ export function registerChannelPosts(
         show_alert: true,
       }));
     await ctx.answerCallbackQuery({ text: "Готовлю…" });
-    const cover = await catalogueCover();
-    const jpg = cover && (await photoPoster(cover.bytes));
+    const cover = await randomCover();
+    const jpg = cover && (await photoPoster(cover));
     if (!jpg) return void (await ctx.reply("Нет опубликованных анкет с фото."));
     await preview(ctx, d.post, jpg, new InlineKeyboard().text("↻ Другой текст", "cp:air"));
   });

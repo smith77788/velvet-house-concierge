@@ -10,7 +10,10 @@ import {
 import { redactStrict } from "./privacy";
 import { nextIn, parseAiStaffSettings, PROVIDER_CHOICES } from "./settings";
 import {
+  AUTOPILOT_RUBRICS,
   assembleCaption,
+  nextRubric,
+  signatureLine,
   buildPostPrompt,
   contentFacts,
   generateAiPost,
@@ -303,24 +306,81 @@ describe("content manager", () => {
     expect(p.user).toContain("Опубликованных анкет: 12");
   });
 
-  it("assembles escaped HTML and rejects unsafe or linked text", () => {
+  it("lays out a story: bold headline, italic hook, accents, signature", () => {
     const cap = assembleCaption(
       {
         headline: "Вечер <для> двоих",
-        body: "Всё & сразу.",
-        bullets: ["✓ быстро", "тихо"],
-        cta: "Смотрите 👇",
+        hook: "Планы на вечер?",
+        paragraphs: ["Всё & сразу, **без лишних вопросов**.", "Тихо и __только для своих__."],
+        closing: "Смотри сам 👇",
       },
-      "Brand",
+      "Brand · 18+",
+      "story",
     )!;
-    expect(cap).toContain("<b>Вечер &lt;для&gt; двоих</b>");
-    expect(cap).toContain("Всё &amp; сразу.");
-    expect(cap).toContain("✓ быстро\n✓ тихо");
-    expect(cap).toContain("Смотрите 👇");
-    expect(cap).toContain("<i>Brand · 18+</i>");
-    expect(assembleCaption({ headline: "Интим досуг", body: "x" }, "B")).toBeNull();
-    expect(assembleCaption({ headline: "Пишите", body: "t.me/someone" }, "B")).toBeNull();
-    expect(assembleCaption({ headline: "", body: "x" }, "B")).toBeNull();
+    expect(cap).toBe(
+      "<b>Вечер &lt;для&gt; двоих</b>\n\n<i>Планы на вечер?</i>\n\n" +
+        "Всё &amp; сразу, <b>без лишних вопросов</b>.\n\nТихо и <u>только для своих</u>.\n\n" +
+        "<b>Смотри сам</b>\n\n<i>Brand · 18+</i>",
+    );
+  });
+
+  it("lays out cards as quote blocks and a quote post as a blockquote hook", () => {
+    const cards = assembleCaption(
+      {
+        headline: "Закрытый каталог",
+        hook: "Не для всех.",
+        points: [
+          { title: "Настоящие фото", text: "проверяем вручную" },
+          { title: "Консьерж", text: "на связи" },
+        ],
+        closing: "Только для своих.",
+      },
+      "B · 18+",
+      "cards",
+    )!;
+    expect(cards).toContain(
+      "<blockquote><b>Настоящие фото</b>\nпроверяем вручную</blockquote>\n<blockquote>",
+    );
+    const quote = assembleCaption(
+      { headline: "Х", hook: "Ты занят.", paragraphs: ["Опиши вечер."] },
+      "B · 18+",
+      "quote",
+    )!;
+    expect(quote).toContain("<blockquote><i>Ты занят.</i></blockquote>");
+    // cards need at least two points
+    expect(
+      assembleCaption({ headline: "Х", hook: "у", points: [{ title: "один" }] }, "B", "cards"),
+    ).toBeNull();
+  });
+
+  it("rejects explicit or linked text but not ordinary words like «канал»", () => {
+    const ok = { headline: "Наш канал", hook: "Анализ вечера", paragraphs: ["текст"] };
+    expect(assembleCaption(ok, "B")).not.toBeNull();
+    expect(assembleCaption({ ...ok, hook: "Интим досуг" }, "B")).toBeNull();
+    expect(assembleCaption({ ...ok, paragraphs: ["невинные на одну ночь"] }, "B")).toBeNull();
+    expect(assembleCaption({ ...ok, paragraphs: ["пиши t.me/someone"] }, "B")).toBeNull();
+    expect(assembleCaption({ ...ok, headline: "" }, "B")).toBeNull();
+  });
+
+  it("fits the 1024-character caption by shedding the least important parts", () => {
+    const long = "очень длинный абзац ".repeat(15);
+    const cap = assembleCaption(
+      { headline: "Х", hook: "у", paragraphs: [long, long, long], closing: "к" },
+      "B · 18+",
+    )!;
+    expect(cap.length).toBeLessThanOrEqual(1024);
+    expect(cap).toContain("<b>Х</b>");
+  });
+
+  it("rotates autopilot rubrics without repeats", () => {
+    expect(nextRubric([])).toBe("catalog");
+    expect(nextRubric(["catalog", "how"])).toBe("today");
+    expect(nextRubric(AUTOPILOT_RUBRICS.slice().reverse())).toBe(AUTOPILOT_RUBRICS[0]);
+  });
+
+  it("keeps the signature and 18+ mark", () => {
+    expect(signatureLine({ signature: "" }, "Brand")).toBe("Brand · 18+");
+    expect(signatureLine({ signature: "Тихо. Красиво." }, "B")).toBe("Тихо. Красиво. · 18+");
   });
 
   it("writes a post with our buttons, retrying a bad answer once", async () => {
@@ -338,8 +398,9 @@ describe("content manager", () => {
         text: "",
         json: {
           headline: "Планы на вечер?",
-          body: "Кто свободен сегодня — видно сразу.",
-          cta: "Смотреть",
+          hook: "Вечер решается сегодня.",
+          paragraphs: ["Кто свободен сегодня — видно сразу."],
+          closing: "Смотреть",
         },
         provider: "groq",
         model: "llama",

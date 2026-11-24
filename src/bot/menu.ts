@@ -171,6 +171,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "например «claude-opus-5-5» или «claude-haiku-5-5»; «-» — по умолчанию",
     group: "a",
   },
+  ai_staff_post_times: {
+    label: "Автопилот: время постов (МСК)",
+    hint: "через запятую, например «12:00, 19:30»; «0» — не публиковать; «-» — 13:00 и 20:30",
+    group: "a",
+  },
+  ai_staff_signature: {
+    label: "Подпись под постами",
+    hint: "строка в конце каждого поста ИИ, например «Trump Curves · только для своих»; «-» — название · 18+",
+    group: "a",
+  },
   ...Object.fromEntries(
     LEVELS.map((l) => [
       perksKey(l.id),

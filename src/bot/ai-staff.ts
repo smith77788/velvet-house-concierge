@@ -4,6 +4,8 @@ import { hasPerm } from "@/server/telegram-auth";
 import { aiDayStats } from "@/server/ai-staff/journal";
 import { providerStatus } from "@/server/ai-staff/providers";
 import {
+  ADDRESS_LABEL,
+  ADDRESSES,
   AI_STAFF_KEYS,
   nextIn,
   PROVIDER_CHOICES,
@@ -27,7 +29,7 @@ import { recordBotError } from "./status";
 // ordinary settings screen (group «a» in menu.ts). Every change is audited.
 //
 // Callback data: "as:menu" · "as:on" · "as:prov" · "as:tone" · "as:emoji" ·
-// "as:role:<role>".
+// "as:addr" · "as:role:<role>".
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -67,7 +69,7 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
       return `${ROLE_LABEL[r]}: ${ROLE_MODE_LABEL[s.modes[r]]}${soon}`;
     }),
     "",
-    `Имя: <b>${esc(s.name)}</b> · тон: ${TONE_LABEL[s.tone]} · эмодзи: ${s.emoji ? "да" : "нет"}`,
+    `Имя: <b>${esc(s.name)}</b> · тон: ${TONE_LABEL[s.tone]} · ${ADDRESS_LABEL[s.address]} · эмодзи: ${s.emoji ? "да" : "нет"}`,
     s.rules
       ? `Правила: <i>${esc(s.rules.length > 200 ? s.rules.slice(0, 199) + "…" : s.rules)}</i>`
       : "Правила: —",
@@ -79,7 +81,24 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
         "<code>GEMINI_API_KEY</code> (aistudio.google.com/apikey) или " +
         "<code>GROQ_API_KEY</code> (console.groq.com/keys).",
     );
-  lines.push("", "Посты от ИИ: «📣 Посты для канала → 🤖 Пост от ИИ».");
+  const autopilot =
+    s.modes.content === "auto"
+      ? "сам публикует в канал (вам приходит превью с кнопкой отмены)"
+      : s.modes.content === "draft"
+        ? "готовит пост и присылает вам на одобрение в одно касание"
+        : "выключен";
+  lines.push(
+    "",
+    `<b>Автопилот постов</b>: ${autopilot}`,
+    ...(s.modes.content === "off"
+      ? []
+      : [
+          s.postTimes.length
+            ? `Время (МСК): ${s.postTimes.join(", ")}`
+            : "Время не задано — автопилот молчит",
+        ]),
+    "Разовый пост: «📣 Посты для канала → 🤖 Пост от ИИ».",
+  );
 
   const kb = new InlineKeyboard()
     .text(s.enabled ? "⏻ Выключить всё" : "⏻ Включить", "as:on")
@@ -93,7 +112,9 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
   kb.text(`🎭 Тон: ${TONE_LABEL[s.tone]}`, "as:tone")
     .text(s.emoji ? "😊 Эмодзи: да" : "😐 Эмодзи: нет", "as:emoji")
     .row()
-    .text("✍️ Имя, правила, лимит, модели", "m:st:a")
+    .text(`💬 Обращение: ${ADDRESS_LABEL[s.address]}`, "as:addr")
+    .row()
+    .text("✍️ Имя, правила, время постов, подпись", "m:st:a")
     .row()
     .text("📣 Посты для канала", "cp:list")
     .row()
@@ -163,6 +184,12 @@ export function registerAiStaff(bot: Bot, opts: { isAdmin: (id?: number) => bool
     if (!may(ctx)) return void (await ctx.answerCallbackQuery());
     const s = await readAiStaffSettings();
     await change(ctx, AI_STAFF_KEYS.emoji, s.emoji ? "0" : "1", "эмодзи");
+  });
+
+  bot.callbackQuery("as:addr", async (ctx) => {
+    if (!may(ctx)) return void (await ctx.answerCallbackQuery());
+    const s = await readAiStaffSettings();
+    await change(ctx, AI_STAFF_KEYS.address, nextIn(ADDRESSES, s.address), "обращение");
   });
 
   bot.callbackQuery(/^as:role:([a-z]{2,12})$/, async (ctx) => {

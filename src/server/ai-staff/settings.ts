@@ -19,6 +19,9 @@ export const AI_STAFF_KEYS = {
   modeCashier: "ai_staff_mode_cashier",
   modeCrm: "ai_staff_mode_crm",
   modeDuty: "ai_staff_mode_duty",
+  address: "ai_staff_address",
+  signature: "ai_staff_signature",
+  postTimes: "ai_staff_post_times",
 } as const;
 
 /** Who answers: «auto» tries the free providers in order; a named one goes first. */
@@ -63,7 +66,7 @@ export const roleKey = (r: Role) => ROLE_KEY[r];
 
 /** The modes each role supports today; the rest arrive with later stages. */
 export const ROLE_AVAILABLE_MODES: Record<Role, readonly RoleMode[]> = {
-  content: ["off", "draft"],
+  content: ["off", "draft", "auto"],
   reception: ["off"],
   cashier: ["off"],
   crm: ["off"],
@@ -83,6 +86,26 @@ export const TONE_PROMPT: Record<Tone, string> = {
   business: "по-деловому, чётко и вежливо, без лишних эмоций",
 };
 
+export const ADDRESSES = ["ty", "vy"] as const;
+export type Address = (typeof ADDRESSES)[number];
+export const ADDRESS_LABEL: Record<Address, string> = { ty: "на «ты»", vy: "на «вы»" };
+
+export const DEFAULT_POST_TIMES = ["13:00", "20:30"];
+
+/** «13:00, 20:30» → sorted unique HH:MM (Moscow time), at most 6 a day. */
+export function parsePostTimes(raw: string | undefined): string[] {
+  if (raw === undefined || !raw.trim()) return DEFAULT_POST_TIMES;
+  if (raw.trim() === "0") return [];
+  const out = new Set<string>();
+  for (const m of raw.matchAll(/(\d{1,2})[:.](\d{2})/g)) {
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h < 24 && min < 60)
+      out.add(`${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`);
+  }
+  return [...out].sort().slice(0, 6);
+}
+
 export type AiStaffSettings = {
   enabled: boolean;
   provider: ProviderChoice;
@@ -95,6 +118,11 @@ export type AiStaffSettings = {
   tone: Tone;
   rules: string;
   emoji: boolean;
+  address: Address;
+  /** The closing line under every post; empty = «<brand> · 18+». */
+  signature: string;
+  /** Autopilot publishing times, HH:MM Moscow. */
+  postTimes: string[];
   modes: Record<Role, RoleMode>;
 };
 
@@ -147,6 +175,9 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
     tone: pick(raw[AI_STAFF_KEYS.tone], TONES, "reserved"),
     rules: (raw[AI_STAFF_KEYS.rules] ?? "").trim().slice(0, 2000),
     emoji: (raw[AI_STAFF_KEYS.emoji] ?? "1").trim() !== "0",
+    address: pick(raw[AI_STAFF_KEYS.address], ADDRESSES, "ty"),
+    signature: (raw[AI_STAFF_KEYS.signature] ?? "").trim().slice(0, 80),
+    postTimes: parsePostTimes(raw[AI_STAFF_KEYS.postTimes]),
     modes,
   };
 }
