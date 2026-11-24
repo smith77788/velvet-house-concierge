@@ -42,9 +42,6 @@ function ChatsPage() {
       <p className="meta text-ink-muted">{T.eyebrow}</p>
       <h1 className="mt-5 display-lg text-ink">{T.title}</h1>
       <p className="mt-5 lede max-w-xl">{T.lede}</p>
-      <div className="mt-7 max-w-xl">
-        <PremiumAccessPromo compact />
-      </div>
       {!ready || q.isPending ? (
         <div className="mt-10 space-y-3" role="status" aria-busy="true">
           <div className="h-5 w-48 skeleton-luxe" aria-hidden="true" />
@@ -147,6 +144,10 @@ function ChatsPage() {
           )}
         </>
       )}
+      {/* The club offer after the conversations, not in front of them. */}
+      <div className="mt-10 max-w-xl">
+        <PremiumAccessPromo compact />
+      </div>
     </section>
   );
 }

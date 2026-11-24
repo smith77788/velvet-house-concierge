@@ -58,10 +58,10 @@ export function MoreLinks() {
     "relative hit-44 inline-flex items-center min-h-11 md:min-h-9 text-[13px] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
 
   return (
-    <footer className="mt-10 md:mt-24 border-t border-line">
+    <footer className="app-footer mt-10 md:mt-24 border-t border-line">
       <div className="container-page pt-9 md:pt-16 pb-8 md:pb-10">
         <div className="grid gap-9 md:gap-12 md:grid-cols-12">
-          <div className="md:col-span-5">
+          <div className="app-footer-brand md:col-span-5">
             <Link
               to="/"
               onClick={() => haptic.tap()}
@@ -88,7 +88,7 @@ export function MoreLinks() {
 
           <nav
             aria-label={t("footer.nav")}
-            className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-7 md:gap-y-10"
+            className="app-footer-nav md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-7 md:gap-y-10"
           >
             <FooterCol title={t("footer.explore")}>
               {explore.map((l) => (
@@ -113,7 +113,7 @@ export function MoreLinks() {
             </FooterCol>
             <FooterCol
               title={t("nav.cities")}
-              className="col-span-2 sm:col-span-1"
+              className="app-footer-cities col-span-2 sm:col-span-1"
               listClassName="flex flex-wrap gap-x-4 sm:grid sm:grid-cols-1"
             >
               {cities.map((c) => (

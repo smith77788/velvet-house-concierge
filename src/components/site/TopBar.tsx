@@ -1,5 +1,5 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { KeyRound, MessageCircle, Search, UserRound } from "lucide-react";
+import { Link, useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { ChevronLeft, KeyRound, MessageCircle, Search, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useChatUnread } from "@/lib/use-chat-unread";
 import { CHAT_TEXT } from "@/lib/chat-text";
@@ -10,7 +10,7 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ShieldButton } from "./PrivacyShield";
 import { openCommandPalette } from "@/lib/command-palette";
 import type { DictKey } from "@/lib/locales/ru";
-import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
+import { applyBrandChrome, getTelegramUser, haptic, launchContext, tg } from "@/lib/telegram";
 import { useConciergeStatus } from "@/lib/useConciergeStatus";
 import { plainBrandName } from "@/lib/brand-name";
 import { shouldRenderTabBar } from "./TabBar";
@@ -70,6 +70,15 @@ export function TopBar() {
   // a different first client render breaks hydration.
   const [user, setUser] = useState<ReturnType<typeof getTelegramUser>>();
   useChromeColor();
+  const router = useRouter();
+  const navigate = useNavigate();
+  const canGoBack = useCanGoBack();
+  // Telegram draws its own Back button; a browser on a phone gets one here,
+  // on inner screens (no tab bar), in place of the avatar.
+  const [inTelegram, setInTelegram] = useState(true);
+  useEffect(() => setInTelegram(launchContext() === "telegram"), []);
+  const withTabBar = shouldRenderTabBar(path);
+  const webBack = !withTabBar && !inTelegram;
 
   useEffect(() => {
     const syncUser = () => setUser(getTelegramUser());
@@ -87,8 +96,26 @@ export function TopBar() {
   return (
     // Where the bottom tab bar is shown, it already carries Profile and Chats:
     // on phones the top bar drops those duplicates and names the club button.
-    <header className="app-topbar" data-with-tabbar={shouldRenderTabBar(path) ? "" : undefined}>
+    <header
+      className="app-topbar"
+      data-with-tabbar={withTabBar ? "" : undefined}
+      data-web-back={webBack ? "" : undefined}
+    >
       <div className="container-page app-topbar-inner">
+        {webBack && (
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              if (canGoBack) router.history.back();
+              else navigate({ to: path.startsWith("/profiles/") ? "/profiles" : "/" });
+            }}
+            aria-label={t("cta.back")}
+            className="app-icon-button app-back-button"
+          >
+            <ChevronLeft className="rtl:rotate-180" aria-hidden="true" />
+          </button>
+        )}
         <Link
           to="/me"
           onClick={() => haptic.tap()}

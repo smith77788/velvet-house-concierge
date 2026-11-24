@@ -27,6 +27,7 @@ import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
+import { ProfileStepper } from "@/components/site/ProfileStepper";
 import { ReportButton } from "@/components/site/PartnerLinks";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -891,6 +892,8 @@ function ProfileDetail() {
           </div>
         </div>
       </section>
+
+      <ProfileStepper id={profile.id} nameOf={(pid) => getProfile(profiles, pid)?.name} />
 
       <Reviews profileId={profile.id} />
 

@@ -125,9 +125,6 @@ function ContactPage() {
         >
           {t("contact.lede")}
         </SectionTitle>
-        <div className="mt-7 max-w-xl">
-          <PremiumAccessPromo compact />
-        </div>
       </section>
 
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
@@ -189,6 +186,11 @@ function ContactPage() {
           </aside>
         )}
       </section>
+
+      {/* The club offer waits under the form: a guest here came to write. */}
+      <div className="container-page mt-10 max-w-xl">
+        <PremiumAccessPromo compact />
+      </div>
 
       <MoreLinks />
     </>

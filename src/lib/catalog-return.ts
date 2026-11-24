@@ -22,3 +22,34 @@ export function lastCatalogSearch(): Record<string, unknown> {
 export function cameFromCatalog(now = Date.now()): boolean {
   return !!exit && now - exit.at < 3000;
 }
+
+// The order the catalogue showed its results in, so a profile opened from it
+// can step to the previous / next one without going back to the list.
+let order: string[] = [];
+
+/** Called by the catalogue whenever its visible result order changes. */
+export function rememberCatalogOrder(ids: readonly string[]): void {
+  order = ids.slice(0, 500);
+}
+
+/**
+ * Neighbours of `id` in the last catalogue order, or null when the profile was
+ * not part of it (opened from a link, the home screen, a chat).
+ */
+export function catalogNeighbours(
+  id: string,
+): { prev: string | null; next: string | null; index: number; total: number } | null {
+  const i = order.indexOf(id);
+  if (i < 0 || order.length < 2) return null;
+  return {
+    prev: i > 0 ? order[i - 1] : null,
+    next: i < order.length - 1 ? order[i + 1] : null,
+    index: i,
+    total: order.length,
+  };
+}
+
+/** Test hook: forget the remembered order. */
+export function resetCatalogOrder(): void {
+  order = [];
+}

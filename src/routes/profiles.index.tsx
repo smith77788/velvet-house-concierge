@@ -51,7 +51,7 @@ import {
   todayKey,
 } from "@/lib/calendar";
 import { getInitData } from "@/lib/telegram";
-import { rememberCatalogExit } from "@/lib/catalog-return";
+import { rememberCatalogExit, rememberCatalogOrder } from "@/lib/catalog-return";
 import { ConciergeControlTower } from "@/components/site/ConciergeControlTower";
 import { ForYouStrip } from "@/components/site/ForYouStrip";
 import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
@@ -128,6 +128,12 @@ function heightBandLabel(band: HeightBand, locale: string) {
   if (band === "-165") return `${c.upTo} 165 ${c.cm}`;
   return `${band.replace("-", "–")} ${c.cm}`;
 }
+
+const CLEAR_SEARCH: Record<string, string> = {
+  ru: "Очистить поиск",
+  en: "Clear search",
+  ar: "مسح البحث",
+};
 
 function parseCatalogSearch(search: Record<string, unknown>): CatalogSearch {
   const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -441,6 +447,22 @@ function ProfilesPage() {
     heightRange,
   ]);
   const profiles = ranked.map((item) => item.profile);
+  // A city chosen elsewhere (link, sheet, saved search) is scrolled into view.
+  const quickRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = quickRow.current;
+    const chip = row?.querySelector<HTMLElement>("[data-quick-active]");
+    if (!row || !chip) return;
+    const c = chip.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    // Centre the chip (a plain delta, so it works the same right-to-left).
+    row.scrollLeft += c.left + c.width / 2 - (r.left + r.width / 2);
+  }, [city]);
+  const orderKey = profiles.map((p) => p.id).join(",");
+  // Lets an opened profile step to its neighbours in this very order.
+  useEffect(() => {
+    if (orderKey) rememberCatalogOrder(orderKey.split(","));
+  }, [orderKey]);
   const shown = useProgressiveList(
     profiles.length,
     `${profiles.length}:${profiles[0]?.id ?? ""}:${view}`,
@@ -643,8 +665,23 @@ function ProfilesPage() {
                 maxLength={80}
                 placeholder={t("catalog.search")}
                 aria-label={t("catalog.search")}
-                className="field [--field-ps:1.75rem] [--field-line:transparent] min-h-11"
+                className="field [--field-ps:1.75rem] [--field-line:transparent] min-h-11 [&::-webkit-search-cancel-button]:hidden pe-10"
               />
+              {/* One tap clears the query (iOS WebView draws no native ×). */}
+              {search && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    haptic.select();
+                    setSearch("");
+                    (e.currentTarget.previousElementSibling as HTMLInputElement | null)?.focus();
+                  }}
+                  aria-label={CLEAR_SEARCH[locale] ?? CLEAR_SEARCH.en}
+                  className="absolute end-0 top-1/2 -translate-y-1/2 w-11 h-11 grid place-items-center text-ink-muted hover:text-ink"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* Desktop inline filters */}
@@ -742,7 +779,12 @@ function ProfilesPage() {
 
       {/* Phones: city and status one tap away, without opening the filter sheet. */}
       {cityOptions.length > 2 && (
-        <div className="md:hidden catalog-quick-row" role="group" aria-label={t("common.city")}>
+        <div
+          ref={quickRow}
+          className="md:hidden catalog-quick-row"
+          role="group"
+          aria-label={t("common.city")}
+        >
           <button
             type="button"
             aria-pressed={availability === "available"}
@@ -756,20 +798,33 @@ function ProfilesPage() {
             {t("avail.available")}
           </button>
           <span className="catalog-quick-sep" aria-hidden="true" />
-          {cityOptions.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              aria-pressed={city === o.value}
-              onClick={() => {
-                haptic.select();
-                setCity(o.value);
-              }}
-              className="chip [--chip-h:2.25rem] shrink-0"
-            >
-              {o.label}
-            </button>
-          ))}
+          {cityOptions.map((o) => {
+            const n =
+              o.value === "all"
+                ? all.length
+                : all.filter((p) => profileMatchesCity(p, o.value)).length;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                aria-pressed={city === o.value}
+                data-quick-active={city === o.value ? "" : undefined}
+                onClick={(e) => {
+                  haptic.select();
+                  setCity(o.value);
+                  e.currentTarget.scrollIntoView({
+                    inline: "center",
+                    block: "nearest",
+                    behavior: "smooth",
+                  });
+                }}
+                className="chip [--chip-h:2.25rem] shrink-0 gap-1.5"
+              >
+                {o.label}
+                {all.length > 0 && <span className="tabular-nums opacity-60">{n}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
 
