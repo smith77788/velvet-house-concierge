@@ -73,4 +73,37 @@ describe("reloadForStaleChunk", () => {
     expect(reloadForStaleChunk()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it("offline: keeps the app instead of reloading into the browser's error page", () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, fn: () => void) => void (listeners[type] = fn),
+    });
+    expect(reloadForStaleChunk(1_000_000)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    // Back online: the deferred reload happens once.
+    vi.stubGlobal("navigator", { onLine: true });
+    listeners.online();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline: tells the router its chunk reload already happened", async () => {
+    const real = new Map<string, string>();
+    class FakeStorage {
+      getItem(k: string) {
+        return real.get(k) ?? null;
+      }
+    }
+    const session = new FakeStorage();
+    vi.stubGlobal("Storage", FakeStorage);
+    vi.stubGlobal("window", { sessionStorage: session, addEventListener: () => {} });
+    vi.stubGlobal("navigator", { onLine: false });
+    const mod = await import("./stale-chunk");
+    mod.guardRouterReloadOffline();
+    expect(session.getItem("tanstack_router_reload:x")).toBe("1");
+    expect(session.getItem("other")).toBeNull();
+    vi.stubGlobal("navigator", { onLine: true });
+    expect(session.getItem("tanstack_router_reload:x")).toBeNull();
+  });
 });

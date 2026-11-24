@@ -174,10 +174,29 @@ function NotFoundComponent() {
   );
 }
 
+const OFFLINE_COPY: Record<string, { eyebrow: string; title: string; desc: string }> = {
+  ru: {
+    eyebrow: "Нет сети",
+    title: "Нет подключения к интернету",
+    desc: "Экран откроется сам, как только связь вернётся. Ничего из выбранного не потеряется.",
+  },
+  en: {
+    eyebrow: "Offline",
+    title: "No internet connection",
+    desc: "This screen opens by itself as soon as you are back online. Nothing you picked is lost.",
+  },
+  ar: {
+    eyebrow: "غير متصل",
+    title: "لا يوجد اتصال بالإنترنت",
+    desc: "ستفتح الشاشة تلقائياً فور عودة الاتصال. لن يضيع شيء مما اخترته.",
+  },
+};
+
 function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   const t = useTranslate();
+  const locale = useActiveLocale();
   const navigate = useNavigate();
   // The failed screen took its Back handler down with it; give one back.
   useAppBack(() => navigate({ to: "/" }));
@@ -221,8 +240,16 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
         </a>
       </StatusPage>
     );
+  // No network: say so honestly (it is not "a problem we know about"); the
+  // screen reloads by itself once the connection is back (see stale-chunk).
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const copy = offline ? (OFFLINE_COPY[locale] ?? OFFLINE_COPY.en) : null;
   return (
-    <StatusPage eyebrow={t("error.eyebrow")} title={t("error.title")} desc={t("error.desc")}>
+    <StatusPage
+      eyebrow={copy?.eyebrow ?? t("error.eyebrow")}
+      title={copy?.title ?? t("error.title")}
+      desc={copy?.desc ?? t("error.desc")}
+    >
       <button
         type="button"
         onClick={() => {

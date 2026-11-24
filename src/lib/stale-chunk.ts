@@ -20,6 +20,7 @@ export function isStaleChunkError(error: unknown): boolean {
 }
 
 let reloading = false;
+let waitingForNetwork = false;
 
 /** A reload for a stale chunk is already under way, so later errors on this page are its fallout. */
 export function staleChunkReloadPending(): boolean {
@@ -29,6 +30,24 @@ export function staleChunkReloadPending(): boolean {
 /** Reloads the page unless it was already reloaded for this a moment ago. Returns whether it did. */
 export function reloadForStaleChunk(now = Date.now()): boolean {
   if (reloading) return true;
+  // Offline, the chunk is not stale, it just cannot be fetched: a reload would
+  // replace the whole Mini App with the browser's "no connection" page. The
+  // error screen (with its retry) stays; once the network is back the page
+  // reloads by itself, onto whatever build is current.
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (!waitingForNetwork) {
+      waitingForNetwork = true;
+      window.addEventListener(
+        "online",
+        () => {
+          waitingForNetwork = false;
+          reloadForStaleChunk();
+        },
+        { once: true },
+      );
+    }
+    return false;
+  }
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY));
     if (last && now - last < RELOAD_GUARD_MS) return false;
@@ -54,4 +73,38 @@ export function installStaleChunkReload(): void {
   window.addEventListener("vite:preloadError", () => {
     reloadForStaleChunk();
   });
+  guardRouterReloadOffline();
+}
+
+const ROUTER_RELOAD_KEY = "tanstack_router_reload:";
+
+/**
+ * TanStack Router reloads the page by itself when a lazy route chunk fails to
+ * load, once per error (it marks `tanstack_router_reload:<message>` in
+ * sessionStorage). Offline that reload swaps the whole Mini App for the
+ * browser's "no connection" page. While offline the router is told the reload
+ * already happened, so the failure reaches our error screen instead, which
+ * says there is no network and reloads by itself once it is back.
+ */
+export function guardRouterReloadOffline(): void {
+  try {
+    const proto = Storage.prototype;
+    const getItem = proto.getItem;
+    proto.getItem = function (this: Storage, key: string) {
+      if (
+        typeof key === "string" &&
+        key.startsWith(ROUTER_RELOAD_KEY) &&
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false
+      ) {
+        if (this === window.sessionStorage) {
+          reloadForStaleChunk();
+          return "1";
+        }
+      }
+      return getItem.call(this, key);
+    };
+  } catch {
+    /* no Storage: nothing to guard */
+  }
 }
