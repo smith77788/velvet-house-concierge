@@ -419,6 +419,8 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
     case "refused":
       return "Модель отказалась писать такой пост. Попробуйте другую рубрику или тему.";
     default:
+      if (/не ответила|не успела/.test(a.detail ?? ""))
+        return `Модель отвечала слишком долго. Попробуйте ещё раз через минуту — бот возьмёт следующую модель из списка.${more}`;
       return `Бесплатные модели сейчас заняты (лимит в минуту), попробуйте через минуту.${more}`;
   }
 }
@@ -428,7 +430,6 @@ export async function generateAiPost(input: {
   rubricId: string;
   topic?: string;
   avoid?: string | string[];
-  /** The autopilot may write while the role is in draft or auto mode only. */
   deps?: {
     settings?: AiStaffSettings;
     facts?: ContentFacts;
@@ -440,8 +441,8 @@ export async function generateAiPost(input: {
   if (!rubric) return { ok: false, message: "Нет такой рубрики." };
   const base = CHANNEL_POSTS.find((p) => p.key === rubric.base) ?? CHANNEL_POSTS[0];
   const settings = input.deps?.settings ?? (await readAiStaffSettings());
-  if (settings.modes.content === "off")
-    return { ok: false, message: "Роль «📣 Контент» выключена в «🤖 ИИ-сотрудник»." };
+  // The role's mode governs the autopilot only (src/bot/ai-content-run.ts):
+  // a post the owner asks for by hand is always written.
   let facts = input.deps?.facts;
   let brand = input.deps?.brand;
   if (!facts || !brand) {

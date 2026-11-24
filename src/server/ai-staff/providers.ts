@@ -110,6 +110,8 @@ export function resetProviderState(): void {
   cooldownUntil.clear();
   recent.clear();
   discovered.clear();
+  slowUntil.clear();
+  plainOnly.clear();
 }
 
 export function coolingDown(key: string, now = Date.now()): number {
@@ -152,6 +154,8 @@ type CallFail = {
   /** what to put on cooldown and for how long */
   cool?: { scope: "provider" | "model"; ms: number };
   refused?: boolean;
+  /** Timed out: the model is skipped for a few minutes, the provider is fine. */
+  slow?: boolean;
   /** Why it failed, for an honest message to the owner. */
   kind?: FailKind;
   error: string;
@@ -172,33 +176,69 @@ function claudeErrorShape(value: unknown): ClaudeErrorShape {
   return typeof value === "object" && value !== null ? (value as ClaudeErrorShape) : {};
 }
 
+/** Models that timed out recently: skipped for a few minutes. */
+const slowUntil = new Map<string, number>();
+
+/** Provider:model pairs that rejected the speed-up parameters. */
+const plainOnly = new Set<string>();
+
 async function callOpenAiCompatible(
   p: ProviderDef,
   model: string,
   input: CallInput,
 ): Promise<CallOk | CallFail> {
-  let res: Response;
-  try {
-    res = await fetch(`${p.base.replace(/\/+$/, "")}/chat/completions`, {
+  const base = {
+    model,
+    temperature: 0.7,
+    messages: [
+      { role: "system", content: input.system },
+      { role: "user", content: input.user },
+    ],
+  };
+  // Speed-ups the provider may not support: little «thinking» (Gemini 3 thinks
+  // by default and a long post then outlasts the timeout) and a JSON-only answer.
+  // A 400 about them is retried once without, and remembered.
+  const extras: Record<string, unknown> = {};
+  if (!plainOnly.has(`${p.id}:${model}`)) {
+    if (p.id === "gemini") extras.reasoning_effort = "low";
+    if (input.json && p.id !== "openrouter") extras.response_format = { type: "json_object" };
+  }
+  const post = (body: object) =>
+    fetch(`${p.base.replace(/\/+$/, "")}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${p.key}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.7,
-        messages: [
-          { role: "system", content: input.system },
-          { role: "user", content: input.user },
-        ],
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(input.timeoutMs),
     });
+  let res: Response;
+  try {
+    res = await post({ ...base, ...extras });
+    if (res.status === 400 && Object.keys(extras).length) {
+      const why = await res
+        .clone()
+        .text()
+        .catch(() => "");
+      if (/reasoning|thinking|response_format|json/i.test(why)) {
+        plainOnly.add(`${p.id}:${model}`);
+        res = await post(base);
+      }
+    }
   } catch (e) {
-    return {
-      ok: false,
-      cool: { scope: "provider", ms: 15_000 },
-      kind: "down",
-      error: e instanceof Error ? e.name : "network",
-    };
+    const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    // A slow model is not a dead provider: the next (lighter) model is tried.
+    return timeout
+      ? {
+          ok: false,
+          slow: true,
+          kind: "down",
+          error: `модель «${model}» не ответила за ${Math.round(input.timeoutMs / 1000)} с`,
+        }
+      : {
+          ok: false,
+          cool: { scope: "provider", ms: 15_000 },
+          kind: "down",
+          error: e instanceof Error ? e.name : "network",
+        };
   }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -450,6 +490,11 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
     const attempt = async (model: string): Promise<AiAnswer | "next"> => {
       const modelKey = `${p.id}:${model}`;
       if (tried.has(model) || coolingDown(p.id)) return "next";
+      if ((slowUntil.get(modelKey) ?? 0) > Date.now()) {
+        kinds.add("down");
+        lastError ||= `${p.label}: модель «${model}» недавно не успела ответить`;
+        return "next";
+      }
       if (coolingDown(modelKey)) {
         // Known missing from an earlier try within the hour.
         kinds.add("model");
@@ -485,6 +530,7 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
           providerFailed = true;
           return "next";
         }
+        if (r.slow) slowUntil.set(modelKey, Date.now() + 5 * 60_000);
         if (r.cool) coolDown(r.cool.scope === "model" ? modelKey : p.id, r.cool.ms);
         if (r.cool?.scope === "provider") providerFailed = true;
       } else {

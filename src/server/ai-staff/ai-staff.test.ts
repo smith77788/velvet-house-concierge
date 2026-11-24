@@ -445,6 +445,75 @@ describe("content manager", () => {
         brand: "B",
       },
     });
-    expect(off.ok).toBe(false);
+    // A post asked for by hand is written even with the autopilot role off.
+    if (!off.ok) expect(off.message).not.toContain("выключена");
+  });
+});
+
+describe("slow models and optional parameters", () => {
+  beforeEach(() => resetProviderState());
+  afterEach(() => vi.unstubAllGlobals());
+  const deps = {
+    settings: settings({ ai_staff_gemini_models: "slow,fast" }),
+    usedToday: async () => 0,
+    env: { GEMINI_API_KEY: "g" },
+  };
+
+  it("moves to the next model after a timeout and skips the slow one for a while", async () => {
+    const models: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const m = JSON.parse(String(init.body)).model as string;
+        models.push(m);
+        if (m === "slow") throw Object.assign(new Error("t"), { name: "TimeoutError" });
+        return Response.json({ choices: [{ message: { content: '{"a":1}' } }] });
+      }),
+    );
+    const a = await aiStaffAsk({ task: "t", system: "s", user: "u", json: true }, deps);
+    expect(a).toMatchObject({ ok: true, model: "fast" });
+    await aiStaffAsk({ task: "t", system: "s", user: "u", json: true }, deps);
+    expect(models).toEqual(["slow", "fast", "fast"]);
+  });
+
+  it("asks Gemini to think little and answer JSON, dropping both if refused", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const b = JSON.parse(String(init.body)) as Record<string, unknown>;
+        bodies.push(b);
+        if (b.reasoning_effort)
+          return new Response("Unknown name reasoning_effort", { status: 400 });
+        return Response.json({ choices: [{ message: { content: '{"a":1}' } }] });
+      }),
+    );
+    const a = await aiStaffAsk({ task: "t", system: "s", user: "u", json: true }, deps);
+    expect(a).toMatchObject({ ok: true, model: "slow" });
+    expect(bodies[0]).toMatchObject({
+      reasoning_effort: "low",
+      response_format: { type: "json_object" },
+    });
+    expect(bodies[1].reasoning_effort).toBeUndefined();
+  });
+
+  it("names a slow model honestly", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw Object.assign(new Error("t"), { name: "TimeoutError" });
+      }),
+    );
+    const r = await generateAiPost({
+      rubricId: "today",
+      deps: {
+        settings: deps.settings,
+        facts: { published: 0, newThisWeek: 0, cities: [] },
+        brand: "B",
+        ask: (req, d) => aiStaffAsk(req, { ...d, ...deps }),
+      },
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain("слишком долго");
   });
 });
