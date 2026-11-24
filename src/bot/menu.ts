@@ -173,7 +173,7 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   },
   ai_staff_post_times: {
     label: "Автопилот: время постов (МСК)",
-    hint: "через запятую, например «12:00, 19:30»; «0» — не публиковать; «-» — 13:00 и 20:30",
+    hint: "через запятую, например «12:00, 19:30»; «0» — не публиковать; «-» — 01:00, 13:00, 19:00, 22:30",
     group: "a",
   },
   ai_staff_pay_details: {
@@ -184,6 +184,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   ai_staff_deposit_percent: {
     label: "Касса: предоплата, %",
     hint: "доля от стоимости по анкете, например «30»; пусто — гость платит всю сумму",
+    group: "a",
+  },
+  ai_staff_guest_hours: {
+    label: "Дежурный: когда писать гостям (МСК)",
+    hint: "часы активности гостей, например «18-05» (через полночь можно); «0-24» — в любое время; «-» — круглосуточно",
+    group: "a",
+  },
+  ai_staff_report_time: {
+    label: "Дежурный: время отчёта (МСК)",
+    hint: "например «18:00»; «0» — без отчёта; «-» — 18:00",
     group: "a",
   },
   ai_staff_signature: {

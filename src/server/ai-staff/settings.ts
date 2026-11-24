@@ -24,6 +24,8 @@ export const AI_STAFF_KEYS = {
   postTimes: "ai_staff_post_times",
   payDetails: "ai_staff_pay_details",
   depositPercent: "ai_staff_deposit_percent",
+  guestHours: "ai_staff_guest_hours",
+  reportTime: "ai_staff_report_time",
 } as const;
 
 /** Who answers: «auto» tries the free providers in order; a named one goes first. */
@@ -92,9 +94,30 @@ export const ADDRESSES = ["ty", "vy"] as const;
 export type Address = (typeof ADDRESSES)[number];
 export const ADDRESS_LABEL: Record<Address, string> = { ty: "на «ты»", vy: "на «вы»" };
 
-export const DEFAULT_POST_TIMES = ["13:00", "20:30"];
+// Guests are active around the clock, most of all at night: posts are spread
+// over the day with a late-night one.
+export const DEFAULT_POST_TIMES = ["01:00", "13:00", "19:00", "22:30"];
 
-/** «13:00, 20:30» → sorted unique HH:MM (Moscow time), at most 6 a day. */
+/** When the duty officer may write to guests, Moscow hours [from, to), wrapping midnight. */
+export const DEFAULT_GUEST_HOURS: [number, number] = [0, 24];
+export const DEFAULT_REPORT_TIME = "18:00";
+
+/** «18-05», «18:00–05:00» → [18, 5]; anything else → the default. «0-24» = always. */
+export function parseGuestHours(raw: string | undefined): [number, number] {
+  const m = (raw ?? "").match(/^\s*(\d{1,2})(?::00)?\s*[-–—]\s*(\d{1,2})(?::00)?\s*$/);
+  if (!m) return DEFAULT_GUEST_HOURS;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a <= 24 && b <= 24 && a !== b ? [a % 24, b === 24 ? 24 : b] : DEFAULT_GUEST_HOURS;
+}
+
+/** Whether a Moscow hour falls into [from, to), across midnight too. */
+export function inHours(hour: number, [from, to]: [number, number]): boolean {
+  if (to === 24 && from === 0) return true;
+  return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
+/** «13:00, 22:30» → sorted unique HH:MM (Moscow time), at most 6 a day. */
 export function parsePostTimes(raw: string | undefined): string[] {
   if (raw === undefined || !raw.trim()) return DEFAULT_POST_TIMES;
   if (raw.trim() === "0") return [];
@@ -129,6 +152,10 @@ export type AiStaffSettings = {
   payDetails: string;
   /** Prepayment share of the estimated price, 1–99; 0 = the whole amount. */
   depositPercent: number;
+  /** Moscow hours when the duty officer may write to guests first. */
+  guestHours: [number, number];
+  /** The daily report, HH:MM Moscow; empty = none. */
+  reportTime: string;
   modes: Record<Role, RoleMode>;
 };
 
@@ -189,6 +216,12 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
       const n = Number((raw[AI_STAFF_KEYS.depositPercent] ?? "").replace("%", "").trim());
       return Number.isFinite(n) && n > 0 && n < 100 ? Math.round(n) : 0;
     })(),
+    guestHours: parseGuestHours(raw[AI_STAFF_KEYS.guestHours]),
+    reportTime:
+      (raw[AI_STAFF_KEYS.reportTime] ?? "").trim() === "0"
+        ? ""
+        : (parsePostTimes(raw[AI_STAFF_KEYS.reportTime] || DEFAULT_REPORT_TIME)[0] ??
+          DEFAULT_REPORT_TIME),
     modes,
   };
 }

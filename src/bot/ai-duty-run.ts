@@ -13,13 +13,14 @@ import {
   stalledConversations,
 } from "@/server/ai-staff/reception";
 import { dayReport, reportText } from "@/server/ai-staff/report";
-import { readAiStaffSettings } from "@/server/ai-staff/settings";
+import { inHours, readAiStaffSettings } from "@/server/ai-staff/settings";
 
 // The AI employee on duty («🛎 Дежурный» on autopilot), every 10 minutes:
 //  · one gentle follow-up to a guest who went quiet mid-booking (2 h) or has
-//    not paid after getting the details (6 h), in the daytime only;
+//    not paid after getting the details (6 h), in the guests' active hours
+//    (around the clock by default: they are active day and night);
 //  · a nudge to the managers about a filed request nobody confirmed;
-//  · the morning report to the owners at 09:00 Moscow time.
+//  · the daily report to the owners (18:00 Moscow by default).
 
 const TICK_MS = 10 * 60_000;
 const MSK = 3 * 3600_000;
@@ -27,22 +28,30 @@ const MSK = 3 * 3600_000;
 const mskHour = (now: Date) => new Date(now.getTime() + MSK).getUTCHours();
 const mskDay = (now: Date) => new Date(now.getTime() + MSK).toISOString().slice(0, 10);
 
-/** Guests are written to between 10:00 and 22:00 Moscow time only. */
-export const politeHour = (now: Date) => mskHour(now) >= 10 && mskHour(now) < 22;
+const mskMinutes = (now: Date) => {
+  const d = new Date(now.getTime() + MSK);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+};
 
 export async function dutyPass(api: Api, now = new Date()): Promise<number> {
   const s = await readAiStaffSettings();
   if (!s.enabled || s.modes.duty !== "auto") return 0;
   let done = 0;
 
-  if (mskHour(now) >= 9 && (await claimSetting("ai_staff_report_day", mskDay(now)))) {
+  const [rh, rm] = s.reportTime.split(":").map(Number);
+  if (
+    s.reportTime &&
+    mskMinutes(now) >= rh * 60 + rm &&
+    (await claimSetting("ai_staff_report_day", mskDay(now)))
+  ) {
     const text = reportText(await dayReport(), s.name);
     for (const id of adminIdsWith("settings"))
       await api.sendMessage(id, text, { parse_mode: "HTML" }).catch(() => {});
     done++;
   }
 
-  if (!politeHour(now)) return done;
+  // Guests are written to first only in their active hours (all day by default).
+  if (!inHours(mskHour(now), s.guestHours)) return done;
   for (const st of await stalledConversations()) {
     const msgs = await recentMessages(st.clientId, 6).catch(() => []);
     const last = msgs.at(-1);

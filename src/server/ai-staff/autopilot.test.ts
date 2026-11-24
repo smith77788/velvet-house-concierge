@@ -37,3 +37,22 @@ describe("ai content autopilot slots", () => {
     ]);
   });
 });
+
+describe("guest hours and defaults", async () => {
+  const { inHours, parseAiStaffSettings, parseGuestHours } = await import("./settings");
+  it("writes to guests around the clock by default", () => {
+    const s = parseAiStaffSettings({});
+    expect(s.guestHours).toEqual([0, 24]);
+    expect(inHours(3, s.guestHours)).toBe(true);
+    expect(s.postTimes).toEqual(["01:00", "13:00", "19:00", "22:30"]);
+    expect(s.reportTime).toBe("18:00");
+    expect(parseAiStaffSettings({ ai_staff_report_time: "0" }).reportTime).toBe("");
+  });
+  it("limits hours across midnight", () => {
+    const h = parseGuestHours("18-05");
+    expect(inHours(23, h)).toBe(true);
+    expect(inHours(4, h)).toBe(true);
+    expect(inHours(12, h)).toBe(false);
+    expect(parseGuestHours("junk")).toEqual([0, 24]);
+  });
+});
