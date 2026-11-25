@@ -216,3 +216,61 @@ describe("AI reception prices and duty", () => {
     expect(t).toContain("проверьте ключи");
   });
 });
+
+describe("AI reception guards", async () => {
+  const { amountsIn, bookingDay, bookingProblem, moscowNowText, pricesAreKnown } =
+    await import("./reception");
+  const now = new Date("2026-11-25T00:30:00Z"); // 03:30 МСК, Wednesday
+
+  it("knows today's date in Moscow", () => {
+    expect(moscowNowText(now)).toBe("среда, 25 ноября 2026, 03:30 МСК");
+  });
+
+  it("reads booking dates and refuses past ones", () => {
+    expect(bookingDay("завтра", now)?.toISOString().slice(0, 10)).toBe("2026-11-26");
+    expect(bookingDay("27.11.2026", now)?.toISOString().slice(0, 10)).toBe("2026-11-27");
+    expect(bookingDay("5 января", now)?.toISOString().slice(0, 10)).toBe("2027-01-05");
+    expect(bookingDay("на выходных", now)).toBeNull();
+    const b = { ...emptyBooking(), city: "Москва", time: "21:00" };
+    expect(bookingProblem({ ...b, date: "20.11.2026" }, now)).toBe("дата уже прошла");
+    expect(bookingProblem({ ...b, date: "сегодня" }, now)).toBeNull();
+  });
+
+  it("does not file a confirmed booking for a past date", () => {
+    const a = {
+      reply: "Записала",
+      booking: { ...full, date: "20.11.2026" },
+      intent: "booking" as const,
+      confirmed: true,
+    };
+    expect(decide(state(), a, now).fileLead).toBe(false);
+  });
+
+  it("lets a reply name only known prices", () => {
+    const cat = [
+      {
+        name: "Алиса",
+        city: "Москва",
+        price: { from: 30_000, currency: "RUB" as const, unit: "2h" as const },
+      },
+    ];
+    expect(amountsIn("от 30 000 ₽ за 2 часа, итого 60000 руб")).toEqual([30_000, 60_000]);
+    expect(amountsIn("в 21:00, 25.11")).toEqual([]);
+    expect(pricesAreKnown("Алиса — от 30 000 ₽, за 4 часа 60 000 ₽", cat)).toBe(true);
+    expect(pricesAreKnown("Для вас скидка: 25 000 ₽", cat)).toBe(false);
+  });
+
+  it("tells the model the date and an unknown profile", () => {
+    const p = buildReceptionPrompt({
+      settings,
+      brand: "B",
+      catalogue: [{ name: "Алиса", city: "Москва" }],
+      state: state({ booking: { ...emptyBooking(), profile: "Кристина", date: "20.11.2026" } }),
+      transcript: "",
+      now,
+    });
+    expect(p.system).toContain("Сейчас: среда, 25 ноября 2026");
+    expect(p.user).toContain("анкеты «Кристина» нет в каталоге");
+    expect(p.user).toContain("дата уже прошла");
+  });
+});

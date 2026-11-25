@@ -192,6 +192,9 @@ const HealthPanel = lazy(() =>
 const TeamPanel = lazy(() =>
   import("@/components/admin/TeamPanel").then((m) => ({ default: m.TeamPanel })),
 );
+const AiStaffPanel = lazy(() =>
+  import("@/components/admin/AiStaffPanel").then((m) => ({ default: m.AiStaffPanel })),
+);
 const FeatureFlagsPanel = lazy(() =>
   import("@/components/admin/FeatureFlagsPanel").then((m) => ({ default: m.FeatureFlagsPanel })),
 );
@@ -484,6 +487,8 @@ function AdminWorkspace({
                   <AuditPanel />
                 ) : current === "drops" ? (
                   <CuratedDropsPanel />
+                ) : current === "ai" ? (
+                  <AiStaffPanel />
                 ) : current === "settings" ? (
                   <SettingsAdmin />
                 ) : current === "services" ? (

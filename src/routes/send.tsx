@@ -545,26 +545,57 @@ function Empty({ title, text }: { title: string; text: string }) {
   );
 }
 
-/** Telegram caption HTML (only <b>/<i> in our posts) as React text. */
-function Caption({ html }: { html: string }) {
+/** Inline Telegram HTML (<b>, <i>, <u>) as React spans. */
+function inlineParts(html: string, keyBase: string): ReactNode[] {
   const parts: ReactNode[] = [];
   let bold = false;
   let italic = false;
-  html.split(/(<\/?[bi]>)/).forEach((chunk, i) => {
+  let under = false;
+  html.split(/(<\/?[biu]>)/).forEach((chunk, i) => {
     if (chunk === "<b>") bold = true;
     else if (chunk === "</b>") bold = false;
     else if (chunk === "<i>") italic = true;
     else if (chunk === "</i>") italic = false;
+    else if (chunk === "<u>") under = true;
+    else if (chunk === "</u>") under = false;
     else if (chunk) {
-      const text = chunk.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const text = chunk
+        .replace(/<[^>]*>/g, "")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
       parts.push(
-        <span key={i} className={`${bold ? "font-semibold" : ""} ${italic ? "italic" : ""}`}>
+        <span
+          key={`${keyBase}-${i}`}
+          className={`${bold ? "font-semibold" : ""} ${italic ? "italic" : ""} ${under ? "underline underline-offset-2" : ""}`}
+        >
           {text}
         </span>,
       );
     }
   });
-  return <p className="whitespace-pre-line text-[0.95rem] leading-relaxed">{parts}</p>;
+  return parts;
+}
+
+/** Telegram caption HTML (<b>, <i>, <u>, <blockquote>) as React, like in the chat. */
+function Caption({ html }: { html: string }) {
+  const blocks = html.split(/(<blockquote>[\s\S]*?<\/blockquote>)/);
+  return (
+    <div className="whitespace-pre-line text-[0.95rem] leading-relaxed">
+      {blocks.map((b, i) => {
+        const quote = b.match(/^<blockquote>([\s\S]*)<\/blockquote>$/);
+        if (quote)
+          return (
+            <blockquote key={i} className="my-1 border-l-2 border-gold/70 pl-3 text-ink">
+              {inlineParts(quote[1], `q${i}`)}
+            </blockquote>
+          );
+        // Telegram drops the line break right after a quote block.
+        const text = i > 0 ? b.replace(/^\n/, "") : b;
+        return text ? <span key={i}>{inlineParts(text, `t${i}`)}</span> : null;
+      })}
+    </div>
+  );
 }
 
 // ---------- preview sheet ----------

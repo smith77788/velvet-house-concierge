@@ -94,3 +94,35 @@ export async function pruneAiActions(days = 90): Promise<void> {
     /* best effort */
   }
 }
+
+export type AiActionView = {
+  at: string;
+  task: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  ms: number;
+  error: string | null;
+};
+
+/** The latest requests, newest first, for the admin panel. */
+export async function recentAiActions(limit = 15): Promise<AiActionView[]> {
+  if (!dbAvailable()) return [];
+  try {
+    await ensureJournal();
+    const rows = await sql()<
+      {
+        at: Date | string;
+        task: string;
+        provider: string;
+        model: string;
+        ok: boolean;
+        ms: number;
+        error: string | null;
+      }[]
+    >`SELECT at, task, provider, model, ok, ms, error FROM ai_actions ORDER BY id DESC LIMIT ${limit}`;
+    return rows.map((r) => ({ ...r, at: new Date(r.at).toISOString() }));
+  } catch {
+    return [];
+  }
+}

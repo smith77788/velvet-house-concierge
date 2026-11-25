@@ -54,6 +54,7 @@ export type Tab =
   | "health"
   | "reviews"
   | "settings"
+  | "ai"
   | "services"
   | "texts"
   | "team"
@@ -220,6 +221,14 @@ export const TABS: TabDef[] = [
     icon: Activity,
     group: "manage",
     perm: "stats",
+  },
+  {
+    id: "ai",
+    label: "ИИ-сотрудник",
+    desc: "Автономный администратор: посты, приём заявок, касса, CRM и дежурный.",
+    icon: Bot,
+    group: "manage",
+    perm: "settings",
   },
   {
     id: "settings",

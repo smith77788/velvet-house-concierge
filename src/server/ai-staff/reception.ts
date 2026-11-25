@@ -128,6 +128,116 @@ export function parseReceptionAnswer(
   };
 }
 
+// ── Guards against a model's mistakes ──
+
+const MSK_MS = 3 * 3600_000;
+const MONTHS = [
+  "января",
+  "февраля",
+  "марта",
+  "апреля",
+  "мая",
+  "июня",
+  "июля",
+  "августа",
+  "сентября",
+  "октября",
+  "ноября",
+  "декабря",
+];
+const WEEKDAYS = [
+  "воскресенье",
+  "понедельник",
+  "вторник",
+  "среда",
+  "четверг",
+  "пятница",
+  "суббота",
+];
+
+/** «среда, 25 ноября 2026, 02:34» — Moscow time, for the model to resolve «завтра». */
+export function moscowNowText(now = new Date()): string {
+  const d = new Date(now.getTime() + MSK_MS);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${WEEKDAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} МСК`;
+}
+
+/**
+ * The calendar day a booking date names, Moscow time: «25.11», «25.11.2026»,
+ * «25 ноября», «сегодня», «завтра», «послезавтра». Null when it cannot be told
+ * (then nothing is checked: a person reads it).
+ */
+export function bookingDay(raw: string, now = new Date()): Date | null {
+  const t = raw.toLowerCase();
+  const today = new Date(now.getTime() + MSK_MS);
+  const base = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  if (/послезавтра/.test(t)) return new Date(base + 2 * 86_400_000);
+  if (/завтра|tomorrow/.test(t)) return new Date(base + 86_400_000);
+  if (/сегодня|today|tonight/.test(t)) return new Date(base);
+  let day: number | null = null;
+  let month: number | null = null;
+  let year: number | null = null;
+  const num = t.match(/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b/);
+  if (num) {
+    day = Number(num[1]);
+    month = Number(num[2]) - 1;
+    year = num[3] ? Number(num[3].length === 2 ? `20${num[3]}` : num[3]) : null;
+  } else {
+    const m = t.match(/\b(\d{1,2})\s+([а-я]+)/);
+    const mi = m ? MONTHS.findIndex((x) => m[2].startsWith(x.slice(0, 3))) : -1;
+    if (m && mi >= 0) {
+      day = Number(m[1]);
+      month = mi;
+    }
+  }
+  if (day == null || month == null || month < 0 || month > 11 || day < 1 || day > 31) return null;
+  let at = Date.UTC(year ?? today.getUTCFullYear(), month, day);
+  // «5 января» said in December is next year.
+  if (year == null && at < base - 31 * 86_400_000)
+    at = Date.UTC(today.getUTCFullYear() + 1, month, day);
+  return new Date(at);
+}
+
+/** Why a booking cannot be filed as it is; null when it can. */
+export function bookingProblem(b: Booking, now = new Date()): string | null {
+  const day = bookingDay(b.date, now);
+  if (!day) return null;
+  const today = new Date(now.getTime() + MSK_MS);
+  const base = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  if (day.getTime() < base) return "дата уже прошла";
+  if (day.getTime() > base + 366 * 86_400_000) return "дата больше чем через год";
+  return null;
+}
+
+/** Amounts a reply names (\"30 000 ₽\", \"$500\", \"18000 руб\"), in whole units. */
+export function amountsIn(text: string): number[] {
+  const out: number[] = [];
+  const re =
+    /(?:([$€])\s?(\d[\d\s .,]*\d|\d))|(\d[\d\s .,]*\d|\d)\s?(?:₽|руб|р\.|rub|usd|\$|€|eur|aed|дирхам|thb|бат)/gi;
+  for (const m of text.matchAll(re)) {
+    const n = Number((m[2] ?? m[3] ?? "").replace(/[\s .,]/g, ""));
+    if (Number.isFinite(n) && n > 0) out.push(n);
+  }
+  return out;
+}
+
+/**
+ * A reply may name only prices we know: a profile's guide, a multiple of it
+ * (several hours), the quote and its prepayment. Anything else is invented.
+ */
+export function pricesAreKnown(reply: string, cat: Catalogue, quote?: Quote | null): boolean {
+  const named = amountsIn(reply);
+  if (!named.length) return true;
+  const known = new Set<number>();
+  for (const p of cat) if (p.price) for (let k = 1; k <= 24; k++) known.add(p.price.from * k);
+  if (quote) {
+    known.add(quote.total);
+    if (quote.deposit) known.add(quote.deposit);
+  }
+  return named.every((n) => known.has(n));
+}
+
 export function bookingSummary(b: Booking): string {
   return BOOKING_FIELDS.filter((k) => b[k])
     .map((k) => `${FIELD_LABEL[k]}: ${b[k]}`)
@@ -286,6 +396,7 @@ export function buildReceptionPrompt(input: {
   state: ReceptionState;
   transcript: string;
   quote?: Quote | null;
+  now?: Date;
 }): { system: string; user: string } {
   const { settings: s, state } = input;
   const you = s.address === "vy" ? "на «вы»" : "на «ты»";
@@ -326,15 +437,27 @@ export function buildReceptionPrompt(input: {
       : "",
     `Этап: ${stageNote[state.stage]}`,
     'Ответь только JSON: {"reply": "текст гостю", "booking": {"name": "", "city": "", "date": "", "time": "", "duration": "", "profile": "", "wishes": ""}, "intent": "booking|question|human|other", "confirmed": false}.',
-    "В booking — только то, что гость сказал сам (дату пиши как «25 ноября» или «завтра, 25.11»); пустые поля оставь пустыми.",
+    `Сейчас: ${moscowNowText(input.now)}. «Сегодня», «завтра», дни недели считай от этой даты.`,
+    "В booking — только то, что гость сказал сам; дату пиши как «25.11.2026», время как «21:00»; пустые поля оставь пустыми.",
   ]
     .filter(Boolean)
     .join("\n");
   const known = bookingSummary(state.booking);
+  const problem = bookingProblem(state.booking, input.now);
+  const unknownProfile =
+    state.booking.profile &&
+    input.catalogue.length &&
+    !findProfile(input.catalogue, state.booking.profile);
   const user = [
     known ? `Уже известно:\n${known}` : "Пока ничего не известно.",
+    problem ? `Внимание: ${problem} — вежливо уточни дату у гостя.` : "",
+    unknownProfile
+      ? `Внимание: анкеты «${state.booking.profile}» нет в каталоге — предложи похожие из каталога или спроси пожелания.`
+      : "",
     `Переписка (последние сообщения):\n${input.transcript}`,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return { system, user };
 }
 
@@ -361,7 +484,11 @@ export function decide(state: ReceptionState, a: ReceptionAnswer, now = new Date
       handoff: true,
     };
   }
-  const ready = state.stage === "collect" && a.confirmed && missingFields(a.booking).length === 0;
+  const ready =
+    state.stage === "collect" &&
+    a.confirmed &&
+    missingFields(a.booking).length === 0 &&
+    !bookingProblem(a.booking, now);
   if (ready)
     return { state: { ...next, stage: "booked" }, reply: a.reply, fileLead: true, handoff: false };
   return { state: next, reply: a.reply, fileLead: false, handoff: false };
@@ -488,6 +615,8 @@ export async function receptionTurn(input: {
     );
     if (!a.ok) return { ok: false, why: a.reason };
     const parsed = parseReceptionAnswer(a.json, input.state.booking);
+    // An invented price is worse than no answer: ask again, then hand over.
+    if (parsed && !pricesAreKnown(parsed.reply, input.catalogue, input.quote)) continue;
     if (parsed)
       return { ok: true, step: decide(input.state, parsed), provider: a.provider, model: a.model };
   }
