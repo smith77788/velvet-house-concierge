@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { VaultThread } from "./VaultThread";
 import { plainBrandName } from "@/lib/brand-name";
 import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
@@ -1330,6 +1331,7 @@ function ClientCardView({
           <Overview card={card.data} onChanged={refresh} onErased={onClose} />
         )}
         {card.data && tab === "chat" && <Chat card={card.data} onChanged={refresh} />}
+        {card.data && tab === "chat" && <VaultThread clientId={id} />}
         {card.data && tab === "pick" && <Pick card={card.data} onChanged={refresh} />}
         {card.data && tab === "leads" && <Leads card={card.data} onChanged={refresh} />}
         {card.data && tab === "history" && <Timeline card={card.data} />}

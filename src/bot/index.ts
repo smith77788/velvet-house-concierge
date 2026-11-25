@@ -49,8 +49,10 @@ import { ensureBotProfileTexts } from "./profile-text";
 import { startFormFollowups } from "./form-followup";
 import { startWinback } from "./winback";
 import { startWarmSignals } from "./warm-signals";
+import { registerBusinessVault } from "./business-vault";
 import { WARM_SETTING } from "@/server/warm-signals";
 import { RETURN_SETTING } from "@/server/app-presence";
+import { VAULT_DELETED_SETTING } from "@/server/business-vault";
 import { DIGEST_SETTING } from "@/server/newcomer-digest";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
@@ -636,6 +638,10 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     await next();
   });
 
+  // «Хранилище»: managers' own chats with clients via Telegram Business.
+  // First, so no guest flow ever treats those messages as written to the bot.
+  registerBusinessVault(bot, { isAdmin });
+
   // Diagnostics: log every incoming update so Railway logs show whether
   // messages reach the bot at all (no message bodies beyond a short preview).
   // Only commands are logged verbatim — never free text from guests.
@@ -1105,6 +1111,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
       WINBACK_SETTING,
       WARM_SETTING,
       RETURN_SETTING,
+      VAULT_DELETED_SETTING,
       DIGEST_SETTING,
     ];
     if (!allowed.includes(key))

@@ -29,6 +29,7 @@ export const TOGGLE_KEYS = [
   "newcomer_digest",
   "warm_signals",
   "return_signals",
+  "vault_deleted_notice",
   "wait_notice",
   "silent_notice",
   "rebook_invite",
