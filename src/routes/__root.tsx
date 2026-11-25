@@ -34,6 +34,7 @@ import { trackTextEntry } from "@/lib/text-entry";
 import { useAppBack } from "@/lib/use-app-back";
 import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
 import { trackActivity } from "@/lib/activity";
+import { presencePath, startPresence } from "@/lib/presence";
 import { isStaleChunkError, reloadForStaleChunk, staleChunkReloadPending } from "@/lib/stale-chunk";
 import {
   BRAND,
@@ -473,6 +474,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => presencePath(pathname), [pathname]);
   const bottomBar = shouldRenderTabBar(pathname) ? <TabBar embedded /> : undefined;
   // The shell sets its own dir: without the locale's, Arabic laid out left to right.
   const direction = LOCALE_REGISTRY[useActiveLocale()].dir;
@@ -483,6 +485,7 @@ function RootComponent() {
     trackTextEntry();
     captureCampaignRef();
     trackActivity("app_open");
+    startPresence();
     // Opened from an inline card (t.me/<bot>?startapp=<param>): go to that screen.
     // p_<id> opens a profile; a known keyword opens its section. The buttons on
     // inline cards use these so the Mini App opens inside Telegram, not a browser.

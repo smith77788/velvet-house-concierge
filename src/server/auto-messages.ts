@@ -28,6 +28,7 @@ export const TOGGLE_KEYS = [
   "winback",
   "newcomer_digest",
   "warm_signals",
+  "return_signals",
   "wait_notice",
   "silent_notice",
   "rebook_invite",

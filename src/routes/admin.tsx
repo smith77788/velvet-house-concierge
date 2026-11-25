@@ -165,6 +165,9 @@ const ClubPaymentsPanel = lazy(() =>
 const PlacementPanel = lazy(() =>
   import("@/components/admin/PlacementPanel").then((m) => ({ default: m.PlacementPanel })),
 );
+const LivePanel = lazy(() =>
+  import("@/components/admin/LivePanel").then((m) => ({ default: m.LivePanel })),
+);
 const ChatsPanel = lazy(() =>
   import("@/components/admin/ChatsPanel").then((m) => ({ default: m.ChatsPanel })),
 );
@@ -334,16 +337,22 @@ function AdminWorkspace({
   // From a request straight to the client's conversation or to the profile.
   const [chatClient, setChatClient] = useState<string | null>(null);
   const [profileJump, setProfileJump] = useState<string | null>(null);
+  const [clientJump, setClientJump] = useState<string | null>(null);
   const go = (next: Tab) => {
     haptic.tap();
     setChatClient(null);
     setProfileJump(null);
+    setClientJump(null);
     setTab(next);
     rememberTab(next);
   };
   const openChat = (clientId: string) => {
     go("inbox");
     setChatClient(clientId);
+  };
+  const openClientCard = (clientId: string) => {
+    go("clients");
+    setClientJump(clientId);
   };
   const openProfileEditor = (profileId: string) => {
     go("profiles");
@@ -400,6 +409,8 @@ function AdminWorkspace({
               >
                 {current === "inbox" ? (
                   <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
+                ) : current === "live" ? (
+                  <LivePanel onOpenClient={allowed.has("clients") ? openClientCard : undefined} />
                 ) : current === "overview" ? (
                   onlyOverview ? null : (
                     <OverviewPanel
@@ -415,7 +426,7 @@ function AdminWorkspace({
                     />
                   )
                 ) : current === "clients" ? (
-                  <ClientsAdmin openId={openClient} />
+                  <ClientsAdmin key={clientJump ?? "clients"} openId={clientJump ?? openClient} />
                 ) : current === "profiles" ? (
                   <ProfilesAdmin
                     key={`${newProfile}:${profileJump ?? ""}`}

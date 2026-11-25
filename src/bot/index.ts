@@ -50,6 +50,7 @@ import { startFormFollowups } from "./form-followup";
 import { startWinback } from "./winback";
 import { startWarmSignals } from "./warm-signals";
 import { WARM_SETTING } from "@/server/warm-signals";
+import { RETURN_SETTING } from "@/server/app-presence";
 import { DIGEST_SETTING } from "@/server/newcomer-digest";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
@@ -1103,6 +1104,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
       WELCOME_SETTING,
       WINBACK_SETTING,
       WARM_SETTING,
+      RETURN_SETTING,
       DIGEST_SETTING,
     ];
     if (!allowed.includes(key))

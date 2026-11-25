@@ -54,6 +54,7 @@ import {
 } from "@/lib/profile-i18n";
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
+import { presenceProfile } from "@/lib/presence";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { formatDay, isDayKey, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
@@ -353,6 +354,12 @@ function ProfileDetail() {
   useEffect(() => {
     if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
   }, [id, viewedId, viewedName]);
+  // Managers see which profile the guest has open right now.
+  useEffect(() => {
+    if (!viewedName || !viewedId) return;
+    presenceProfile({ id: viewedId, name: viewedName });
+    return () => presenceProfile(null);
+  }, [viewedId, viewedName]);
 
   // "Recently viewed" on the home screen: public profiles only, this device only.
   const viewedClosed = profile?.closed;

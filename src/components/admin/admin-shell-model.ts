@@ -11,6 +11,7 @@ import {
   Flag,
   Gift,
   Inbox,
+  Radio,
   LayoutDashboard,
   MapPin,
   Megaphone,
@@ -36,6 +37,7 @@ import { adminPlacementOverview } from "@/lib/listings-admin.server";
 
 export type Tab =
   | "inbox"
+  | "live"
   | "overview"
   | "clients"
   | "base"
@@ -79,6 +81,14 @@ export const TABS: TabDef[] = [
     label: "Входящие",
     desc: "Кто ждёт ответа: нажмите на клиента и отвечайте, как в Telegram.",
     icon: MessageCircle,
+    group: "home",
+    perm: "leads",
+  },
+  {
+    id: "live",
+    label: "Сейчас в приложении",
+    desc: "Кто прямо сейчас держит приложение открытым и какую анкету смотрит.",
+    icon: Radio,
     group: "home",
     perm: "leads",
   },
