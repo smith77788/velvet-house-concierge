@@ -3,6 +3,7 @@ import { escapeHtml as esc } from "@/server/inquiry";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { takeWarmSignals, type WarmSignal } from "@/server/warm-signals";
 import { advanceDeals } from "@/server/deals";
+import { applySmartTags } from "@/server/smart-contacts";
 import { prunePresence, takeReturnSignals, type ReturnSignal } from "@/server/app-presence";
 import {
   CARDS_SHOWN,
@@ -170,6 +171,11 @@ export function startWarmSignals(api: Api, webAppUrl: string): void {
       await advanceDeals();
     } catch (e) {
       console.error("[deals] sweep failed:", e);
+    }
+    try {
+      await applySmartTags();
+    } catch (e) {
+      console.error("[smart-tags] sweep failed:", e);
     }
   };
   setTimeout(deals, 90_000).unref?.();

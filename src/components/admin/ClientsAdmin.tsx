@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { VaultThread } from "./VaultThread";
 import { DealBox } from "./DealsPanel";
+import { CardVersions, DuplicatePairs } from "./ContactsTools";
 import { plainBrandName } from "@/lib/brand-name";
 import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
@@ -410,6 +411,8 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
           onDone={() => setSelected(new Set())}
         />
       )}
+
+      <DuplicatePairs onOpen={(id) => setOpened(id)} />
 
       {panel === "export" && <ExportPanel filter={filter} count={total} />}
       {panel === "import" && <ImportPanel />}
@@ -867,6 +870,11 @@ function ClientListItem({
             {t}
           </span>
         ))}
+        {(c.auto_tags ?? []).slice(0, 3).map((t) => (
+          <span key={`a:${t}`} className="px-1.5 rounded-xl border border-gold/30 text-gold/80">
+            ✦ {t}
+          </span>
+        ))}
       </div>
     </button>
   );
@@ -1001,7 +1009,7 @@ function download(base64: string, fileName: string, mime: string) {
 }
 
 function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
-  const [format, setFormat] = useState<"xlsx" | "csv">("xlsx");
+  const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
@@ -1029,13 +1037,13 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
         поля карточки, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
       </div>
       <div className="flex gap-1.5">
-        {(["xlsx", "csv"] as const).map((f) => (
+        {(["xlsx", "csv", "vcf"] as const).map((f) => (
           <button
             key={f}
             onClick={() => setFormat(f)}
             className={`${CHIP} flex-1 ${format === f ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
-            {f === "xlsx" ? "Excel (.xlsx)" : "CSV"}
+            {f === "xlsx" ? "Excel (.xlsx)" : f === "csv" ? "CSV" : "Контакты (vCard)"}
           </button>
         ))}
       </div>
@@ -1495,6 +1503,9 @@ function Overview({
           <Row label="Способ связи">{c.preferred_contact || "—"}</Row>
           <Row label="Пожелания клиента">{c.about || "—"}</Row>
           <Row label="Теги">{c.tags.join(", ") || "—"}</Row>
+          {(c.auto_tags ?? []).length > 0 && (
+            <Row label="Умные теги">{c.auto_tags.map((t) => `✦ ${t}`).join(", ")}</Row>
+          )}
           <Row label="Менеджер">{c.manager || "—"}</Row>
           <Row label="Источник">
             {c.source || "—"}
@@ -1615,6 +1626,8 @@ function Overview({
       </div>
 
       {card.duplicates.length > 0 && <Duplicates card={card} onChanged={onChanged} />}
+
+      <CardVersions clientId={c.id} onChanged={onChanged} />
 
       <div className="pt-2 border-t border-gold/10 space-y-2">
         <button

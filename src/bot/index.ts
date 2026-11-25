@@ -53,6 +53,7 @@ import { registerBusinessVault } from "./business-vault";
 import { WARM_SETTING } from "@/server/warm-signals";
 import { RETURN_SETTING } from "@/server/app-presence";
 import { VAULT_DELETED_SETTING } from "@/server/business-vault";
+import { SMART_TAGS_SETTING } from "@/server/smart-contacts";
 import { DIGEST_SETTING } from "@/server/newcomer-digest";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
@@ -1112,6 +1113,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
       WARM_SETTING,
       RETURN_SETTING,
       VAULT_DELETED_SETTING,
+      SMART_TAGS_SETTING,
       DIGEST_SETTING,
     ];
     if (!allowed.includes(key))

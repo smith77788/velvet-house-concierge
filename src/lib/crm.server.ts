@@ -14,6 +14,7 @@ import {
   deleteNote,
   eraseClient,
   exportClients,
+  clientsMatching,
   getClientCard,
   importClients,
   listAudit,
@@ -230,7 +231,7 @@ export const crmErase = createServerFn({ method: "POST" })
 
 const exportSchema = crmAuthInput.extend({
   filter: filterSchema,
-  format: z.enum(["xlsx", "csv"]),
+  format: z.enum(["xlsx", "csv", "vcf"]),
   /** "download" returns the file; "telegram" sends it to the admin's bot chat. */
   delivery: z.enum(["download", "telegram"]),
 });
@@ -272,14 +273,26 @@ export const crmExport = createServerFn({ method: "POST" })
     }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
       const admin = requireOwner(data.initData);
       needDb();
-      const table = await exportClients(data.filter);
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `clients-${stamp}.${data.format}`;
-      const mime =
-        data.format === "xlsx"
-          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          : "text/csv;charset=utf-8";
-      const bytes = data.format === "xlsx" ? toXlsx(table) : new TextEncoder().encode(toCsv(table));
+      let table: { rows: unknown[] };
+      let bytes: Uint8Array;
+      let mime: string;
+      if (data.format === "vcf") {
+        const { toVcf } = await import("@/server/smart-contacts");
+        const list = await clientsMatching(data.filter);
+        table = { rows: list };
+        bytes = new TextEncoder().encode(toVcf(list));
+        mime = "text/vcard;charset=utf-8";
+      } else {
+        const t = await exportClients(data.filter);
+        table = t;
+        mime =
+          data.format === "xlsx"
+            ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            : "text/csv;charset=utf-8";
+        bytes = data.format === "xlsx" ? toXlsx(t) : new TextEncoder().encode(toCsv(t));
+      }
       await audit(
         admin,
         data.delivery === "telegram" ? "export_telegram" : "export",

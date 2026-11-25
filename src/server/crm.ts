@@ -45,6 +45,8 @@ export type DBClient = {
   locale: string | null;
   status: ClientStatus;
   tags: string[];
+  /** Tags set by the smart-tag rules, kept apart from the manual ones. */
+  auto_tags: string[];
   manager: string;
   source: string;
   start_param: string | null;
@@ -425,6 +427,22 @@ export function ensureCrmSchema(): Promise<void> {
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS client_id UUID REFERENCES clients(id) ON DELETE SET NULL`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_client ON leads(client_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_client_events_client ON client_events(client_id, created_at DESC)`;
+      // Smart tags (src/server/smart-contacts.ts) live apart from the manual ones,
+      // so a rule never removes a tag a manager typed.
+      await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS auto_tags TEXT[] NOT NULL DEFAULT '{}'`;
+      // Card versions: the values a manual edit replaced, for «вернуть как было».
+      await s`
+        CREATE TABLE IF NOT EXISTS client_versions (
+          id BIGSERIAL PRIMARY KEY,
+          client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          before JSONB NOT NULL,
+          after JSONB NOT NULL,
+          actor TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_client_versions_client
+        ON client_versions(client_id, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_client_notes_client ON client_notes(client_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_clients_last_seen ON clients(last_seen_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_clients_username ON clients(lower(tg_username))`;
@@ -920,7 +938,8 @@ async function selectClients(
           ELSE interval '72 hours'
         END BETWEEN now() AND now() + interval '1 hour'
   )`);
-  if (f.tag?.trim()) conds.push(s`${f.tag.trim()} = ANY(c.tags)`);
+  if (f.tag?.trim())
+    conds.push(s`(${f.tag.trim()} = ANY(c.tags) OR ${f.tag.trim()} = ANY(c.auto_tags))`);
   if (f.source?.trim()) conds.push(s`c.source = ${f.source.trim()}`);
   if (f.leads === "open") conds.push(s`COALESCE(l.open, 0) > 0`);
   if (f.leads === "any") conds.push(s`COALESCE(l.total, 0) > 0`);
@@ -1061,7 +1080,7 @@ export async function clientStats(): Promise<{
           AND read_at IS NULL))::int AS unread
     FROM clients`;
   const tags = await s<{ t: string }[]>`
-    SELECT DISTINCT unnest(tags) AS t FROM clients ORDER BY 1 LIMIT 200`;
+    SELECT DISTINCT unnest(tags || auto_tags) AS t FROM clients ORDER BY 1 LIMIT 200`;
   const sources = await s<{ v: string }[]>`
     SELECT DISTINCT source AS v FROM clients WHERE source <> '' ORDER BY 1 LIMIT 50`;
   return {
@@ -1202,6 +1221,13 @@ export async function updateClient(
     });
     if (!changed.length) return;
     await tx`UPDATE clients SET ${tx(clean as Record<string, unknown>, ...changed)}, updated_at = now() WHERE id = ${id}`;
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    for (const col of changed) {
+      before[col] = current[col];
+      after[col] = clean[col];
+    }
+    await tx`INSERT INTO client_versions ${tx({ client_id: id, before: tx.json(before as never), after: tx.json(after as never), actor })}`;
     const what =
       clean.status && changed.length === 1
         ? `Статус: ${CLIENT_STATUSES.find((x) => x.value === clean.status)?.label ?? clean.status}`
@@ -1322,6 +1348,12 @@ const fmtDate = (v: string | Date | null | undefined) => {
 /** Keep admin exports inert when opened in spreadsheet software. */
 export function safeSpreadsheetCell(value: string): string {
   return /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
+/** Cards matching a filter, for exports in other formats (vCard). */
+export async function clientsMatching(f: ClientFilter): Promise<ClientRow[]> {
+  await ensureCrmSchema();
+  return selectClients({ ...f, limit: 20000, offset: 0 });
 }
 
 export async function exportClients(
