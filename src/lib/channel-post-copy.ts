@@ -15,6 +15,25 @@ export type ChannelPost = {
   buttons: PostButton[][];
 };
 
+/** Club access prices for a post's {price_all} / {price_city} placeholders. */
+export type PostPrices = { all?: string; city?: string };
+
+/** The rouble prices of access forever, from the settings table. */
+export function postPricesFrom(settings: Record<string, string | undefined>): PostPrices {
+  return {
+    all: settings.club_price_rub_all_forever?.trim() || undefined,
+    city: settings.club_price_rub_city_forever?.trim() || undefined,
+  };
+}
+
+/** A caption with its price placeholders filled; an unknown price reads «по заявке». */
+export function fillPostPrices(caption: string, prices: PostPrices = {}): string {
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return caption
+    .replace(/\{price_all\}/g, prices.all ? esc(prices.all) : "по заявке")
+    .replace(/\{price_city\}/g, prices.city ? esc(prices.city) : "по заявке");
+}
+
 const SEE: PostButton = { text: "✦ Смотреть анкеты", app: "profiles" };
 const CLUB: PostButton = { text: "💎 Закрытый каталог", app: "premium" };
 
@@ -28,10 +47,10 @@ export const CHANNEL_POSTS: ChannelPost[] = [
   },
   {
     key: "premium",
-    label: "💎 Закрытый каталог",
+    label: "💎 Каталоги и тарифы",
     caption:
-      "<b>Закрытый каталог — не для всех</b>\n\n<i>Здесь те, кого не найти в открытом доступе.</i>\n\n<blockquote><b>ТОП-модели и медийные лица</b>\nанкеты, которых нет в общем каталоге</blockquote>\n<blockquote><b>Проверка каждой анкеты</b>\nфото сверяем вручную</blockquote>\n<blockquote><b>Личный консьерж</b>\nподбор под ваш вечер и все детали заранее</blockquote>\n<blockquote><b>Строгая конфиденциальность</b>\nни имён, ни следов, ни лишних вопросов</blockquote>\n\n<b>Доступ открывается по заявке — узнайте, как попасть.</b>\n\n<b>Trump Curves</b> · <i>только для своих</i> · 18+",
-    buttons: [[{ text: "💎 Как попасть", app: "premium" }], [SEE]],
+      "<b>Каталоги и тарифы</b>\n\n<i>Один платёж — доступ навсегда. Без подписок и продлений.</i>\n\n<blockquote><b>💎 VIP · все города</b>\nзакрытые анкеты во всех городах: ТОП-модели, медийные лица, новые лица первыми, личный консьерж\n<b>Доступ навсегда: {price_all}</b></blockquote>\n<blockquote><b>🏙 Каталог вашего города</b>\nвсе закрытые анкеты одного города и подбор под ваш вечер\n<b>Доступ навсегда: {price_city}</b></blockquote>\n\nПригласить можно на ужин, вечер, <u>ночь</u> или в поездку — стоимость встречи указана в анкете каждой модели.\n\nКаждая анкета проверена вручную. Оплата — только в боте, без посредников.\n\n<b>Trump Curves</b> · <i>только для своих</i> · 18+",
+    buttons: [[{ text: "💎 Открыть доступ", app: "premium" }], [SEE]],
   },
   {
     key: "evening",
@@ -51,7 +70,7 @@ export const CHANNEL_POSTS: ChannelPost[] = [
     key: "today",
     label: "✨ Свободны сегодня",
     caption:
-      "<b>Планы на сегодня?</b>\n\n<i>Не нужно ждать выходных — вечер можно устроить уже сегодня.</i>\n\nВ каталоге видно, <b>кто свободен прямо сейчас</b>: настоящие фото, актуальная доступность, ответ консьержа за минуты.\n\nПара сообщений — и <u>вечер собран</u>.\n\n<b>Trump Curves</b> · <i>только для своих</i> · 18+",
+      "<b>Планы на сегодня?</b>\n\n<i>Не нужно ждать выходных — вечер или ночь можно устроить уже сегодня.</i>\n\nВ каталоге видно, <b>кто свободен прямо сейчас</b>: настоящие фото, актуальная доступность, ответ консьержа за минуты.\n\nПара сообщений — и <u>вечер собран</u>.\n\n<b>Trump Curves</b> · <i>только для своих</i> · 18+",
     buttons: [[SEE], [CLUB]],
   },
   {

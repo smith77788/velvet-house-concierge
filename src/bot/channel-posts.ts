@@ -8,7 +8,12 @@ import { deleteSavedPost, getSavedPost, listSavedPosts, savePost } from "@/serve
 import { cancelScheduledPost, listScheduledPosts, schedulePost } from "@/server/scheduled-posts";
 import { formatMoscow, parseScheduleTime } from "@/lib/schedule-time";
 import { AI_POST_KEY, AI_RUBRICS, generateAiPost, rubricById } from "@/server/ai-staff/content";
-import { CHANNEL_POSTS, type ChannelPost as Post } from "@/lib/channel-post-copy";
+import {
+  CHANNEL_POSTS,
+  fillPostPrices,
+  postPricesFrom,
+  type ChannelPost as Post,
+} from "@/lib/channel-post-copy";
 import {
   aiPostPicture,
   catalogueCover,
@@ -81,6 +86,13 @@ type PendingSchedule = {
 const awaitingSchedule = new Map<number, PendingSchedule>();
 const SCHEDULE_WAIT_MS = 5 * 60_000;
 
+/** The post's caption with the current club prices filled in. */
+async function priced(caption: string): Promise<string> {
+  if (!caption.includes("{price_")) return caption;
+  const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+  return fillPostPrices(caption, postPricesFrom(settings));
+}
+
 async function brandedFromPhoto(key: string, photo: Buffer): Promise<Buffer | null> {
   return PROMO_CARD_KEYS.includes(key) ? photoPoster(photo) : null;
 }
@@ -152,7 +164,7 @@ export function registerChannelPosts(
     lastBuilt.set(ctx.from.id, { key: post.key, jpg, at: Date.now() });
     const sent = await ctx.api
       .sendPhoto(ctx.chat.id, new InputFile(jpg, `${post.key}.jpg`), {
-        caption: post.caption,
+        caption: await priced(post.caption),
         parse_mode: "HTML",
         reply_markup: postMarkup(ctx.me.username, post),
         ...keepMessage(),
@@ -437,7 +449,7 @@ export function registerChannelPosts(
     await ctx.answerCallbackQuery({ text: "Публикую…" });
     try {
       const sent = await ctx.api.sendPhoto(chatId, new InputFile(built.jpg, `${post.key}.jpg`), {
-        caption: post.caption,
+        caption: await priced(post.caption),
         parse_mode: "HTML",
         reply_markup: postMarkup(ctx.me.username, post),
       });
@@ -477,7 +489,7 @@ export function registerChannelPosts(
       );
       const code = await savePost(ctx.from.id, {
         photoFileId: shot.fileId,
-        caption: post.caption,
+        caption: await priced(post.caption),
         buttons,
         label: post.label,
       });
@@ -516,7 +528,7 @@ export function registerChannelPosts(
     awaitingSchedule.set(ctx.from.id, {
       key: post.key,
       fileId: shot.fileId,
-      caption: post.caption,
+      caption: await priced(post.caption),
       label: post.label,
       buttons,
       channel: settings.info_channel ?? "",

@@ -21,7 +21,7 @@ import { haptic, isTelegram, tg, useBackButton, useMainButton } from "@/lib/tele
 import { toast } from "@/lib/toast";
 import { BRAND } from "@/lib/site";
 import type { ProfileRow } from "@/lib/profiles";
-import { CHANNEL_POSTS, type ChannelPost } from "@/lib/channel-post-copy";
+import { CHANNEL_POSTS, fillPostPrices, type ChannelPost } from "@/lib/channel-post-copy";
 import {
   SHARE_POSTS,
   SHARE_SECTIONS,
@@ -433,7 +433,9 @@ function PostsTab({ query, onPick }: { query: string; onPick: (p: Picked) => voi
     const q = norm(query);
     return SHARE_POSTS.map((s) => ({ ...s, post: byKey.get(s.key)! }))
       .filter((s) => s.post)
-      .filter((s) => !q || norm(`${s.label} ${plainText(s.post.caption)}`).includes(q));
+      .filter(
+        (s) => !q || norm(`${s.label} ${plainText(fillPostPrices(s.post.caption))}`).includes(q),
+      );
   }, [byKey, query]);
   if (!posts.length) return <Empty title="Такого поста нет" text="Попробуйте другое слово." />;
   return (
@@ -705,7 +707,7 @@ function SheetBody({ picked }: { picked: Picked }) {
               className="aspect-[4/5] w-full object-cover"
             />
             <div className="p-3 text-ink">
-              <Caption html={picked.post.caption} />
+              <Caption html={fillPostPrices(picked.post.caption)} />
             </div>
           </div>
           <div className="mt-2 grid gap-1.5">

@@ -1,7 +1,7 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
 import { createHash } from "node:crypto";
-import { dbAvailable, sql } from "@/server/db";
+import { dbAvailable, getSettings, sql } from "@/server/db";
 import { vanishTimerOf } from "@/server/vanish";
 import { ensureMember, loyaltyState } from "@/server/loyalty";
 import { giftLink, listOpenGifts } from "@/server/gifts";
@@ -13,7 +13,7 @@ import { isTopNow } from "@/lib/profile-top";
 import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 import { CHANNEL_POSTS } from "./channel-posts";
-import { postCopy } from "@/lib/channel-post-copy";
+import { fillPostPrices, postCopy, postPricesFrom, type PostPrices } from "@/lib/channel-post-copy";
 import { withPostMarker } from "@/lib/post-marker";
 import { pickedId } from "@/lib/share-menu";
 
@@ -779,7 +779,14 @@ export function profileCaption(c: BrowseCard, lang: Lang): string {
     .join("\n");
 }
 
-type Ctx = { bot: string; app: string; ref: string; lang: Lang };
+type Ctx = {
+  bot: string;
+  app: string;
+  ref: string;
+  lang: Lang;
+  /** Club prices for the showcase post's placeholders. */
+  prices?: PostPrices;
+};
 
 function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
   const pic = sharePhoto(c, x.app);
@@ -983,7 +990,7 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
   return CHANNEL_POSTS.map((post) => {
     const copy = loc ? loc(post.key, x.lang) : null;
     const label = copy?.label ?? post.label;
-    const caption = copy?.caption ?? post.caption;
+    const caption = fillPostPrices(copy?.caption ?? post.caption, x.prices);
     const kb = new InlineKeyboard();
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
@@ -1344,7 +1351,12 @@ export async function buildInlineResults(opts: {
 }> {
   const { userId, lang, bot, app } = opts;
   const member = await ensureMember(userId);
-  const x: Ctx = { bot, app, ref: member.ref_code, lang };
+  const prices: PostPrices = dbAvailable()
+    ? await getSettings()
+        .then(postPricesFrom)
+        .catch(() => ({}))
+    : {};
+  const x: Ctx = { bot, app, ref: member.ref_code, lang, prices };
   const deck = app ? await loadDeck().catch(() => [] as BrowseCard[]) : [];
   const thumb = app ? `${app}/og.jpg` : "";
   // Only profiles and the invite carry a big photo (a real girl, matching the
