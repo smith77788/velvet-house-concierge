@@ -4,6 +4,7 @@ import { getSettings, setSettingWithAudit } from "@/server/db";
 import { actorName } from "@/server/crm";
 import { isOwnerId, requirePerm } from "@/server/telegram-auth";
 import { AI_STAFF_KEYS } from "@/server/ai-staff/settings";
+import { autopostTimesError } from "./autopost-cadence";
 
 // «ИИ-сотрудник» in the Mini App admin: every setting the bot screen has, the
 // models' state, today's work and a one-tap test that writes a real post.
@@ -80,6 +81,8 @@ export const adminAiStaffSave = createServerFn({ method: "POST" })
     const user = requirePerm(data.initData, "settings");
     const owner = isOwnerId(user.id);
     const current = await getSettings();
+    const timesError = autopostTimesError(data.values[AI_STAFF_KEYS.postTimes]);
+    if (timesError) throw new Error(timesError);
     let changed = 0;
     for (const [k, v] of Object.entries(data.values)) {
       if (!KEYS.includes(k) || k === AI_STAFF_KEYS.payQr) continue;

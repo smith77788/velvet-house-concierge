@@ -1,4 +1,5 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { autopostTimesError } from "@/lib/autopost-cadence";
 import { cancelIntakePrompt, renderProfileCard, startProfileEdit } from "./intake";
 import {
   dbAvailable,
@@ -173,7 +174,7 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   },
   ai_staff_post_times: {
     label: "Автопилот: время постов (МСК)",
-    hint: "через запятую, например «12:00, 19:30»; «0» — не публиковать; «-» — 01:00, 13:00, 19:00, 22:30",
+    hint: "через запятую, с интервалом минимум 2 часа, включая полночь; например «12:00, 19:30»; «0» — не публиковать; «-» — 01:00, 13:00, 19:00, 22:30",
     group: "a",
   },
   ai_staff_pay_details: {
@@ -753,6 +754,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     }
     const raw = ctx.message.text.trim();
     const value = raw === "-" || raw === "—" ? "" : raw;
+    if (pending.settingKey === "ai_staff_post_times") {
+      const error = autopostTimesError(value);
+      if (error) {
+        awaiting.set(from, pending);
+        await ctx.reply(error);
+        return;
+      }
+    }
     try {
       await setSetting(pending.settingKey, value);
       if (pending.settingKey === PAY_DETAILS_KEY && !value) {

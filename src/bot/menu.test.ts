@@ -149,6 +149,16 @@ beforeEach(() => {
 });
 
 describe("admin menu", () => {
+  test("rejects adjacent autopilot slots and lets the owner correct the same prompt", async () => {
+    store.settings.ai_staff_post_times = "13:00, 19:00";
+    await press("m:se:ai_staff_post_times");
+    await say("23:59, 00:01");
+    expect(last("sendMessage").payload.text).toContain("минимум 2 часа");
+    expect(store.settings.ai_staff_post_times).toBe("13:00, 19:00");
+    await say("01:00, 13:00, 19:00, 22:30");
+    expect(store.settings.ai_staff_post_times).toBe("01:00, 13:00, 19:00, 22:30");
+  });
+
   test("menu button opens the dashboard with counts", async () => {
     await say(MENU_BUTTON);
     const m = last("sendPhoto").payload;

@@ -4,12 +4,18 @@ import { channelChatId, channelPostUrl } from "@/server/channel";
 import { getSettings } from "@/server/db";
 import { withDistributedJobLock } from "@/server/distributed-job-lock";
 import { noteJob } from "@/server/job-health";
-import { claimDuePost, markFailed, retryLater, type ScheduledPost } from "@/server/scheduled-posts";
+import {
+  claimDuePost,
+  markFailed,
+  markPublished,
+  retryLater,
+  type ScheduledPost,
+} from "@/server/scheduled-posts";
 import { recordBotError } from "./status";
 
 // Publishes posts scheduled from «📣 Посты для канала» when their time comes.
 // Runs on the leader only, every minute, under a distributed lock so a post is
-// published exactly once even across server processes.
+// claimed only once even across server processes.
 
 const TICK_MS = 60_000;
 
@@ -48,21 +54,35 @@ async function notifyAdminFailure(api: Api, post: ScheduledPost): Promise<void> 
     .catch(() => {});
 }
 
-/** Publish every post whose time has come. Best effort; never throws. */
+/** Process due posts; unsafe autopilot slots are skipped with an owner notice. */
 export async function publishDueScheduledPosts(api: Api): Promise<number> {
   if (!dbAvailable()) return 0;
   let published = 0;
+  const settings = await getSettings();
   // Bound the batch so one tick can't run away if the clock jumped.
   for (let i = 0; i < 20; i++) {
-    const post = await claimDuePost().catch((e) => {
+    const post = await claimDuePost(settings.info_channel).catch((e) => {
       recordBotError(e);
       return null;
     });
     if (!post) break;
+    if (post.status === "canceled") {
+      const reason =
+        post.skipReason === "spacing"
+          ? "после предыдущей публикации прошло меньше 2 часов"
+          : "запланированное время прошло больше часа назад";
+      await api
+        .sendMessage(
+          post.adminId,
+          `⏭ Автопост «${post.label || "пост"}» пропущен: ${reason}. ` +
+            "Догонять расписание несколькими постами подряд не будем. Следующие посты — по расписанию.",
+        )
+        .catch(() => {});
+      continue;
+    }
     // Prefer the channel configured now; fall back to the one stored with the
     // post (the owner may have changed the setting since).
-    const settings = await getSettings().catch(() => ({}) as Record<string, string>);
-    const chatId = channelChatId(settings.info_channel) ?? channelChatId(post.channel);
+    const chatId = channelChatId(post.channel);
     if (!chatId) {
       await markFailed(post.id).catch(() => {});
       await notifyAdminFailure(api, post);
@@ -75,6 +95,8 @@ export async function publishDueScheduledPosts(api: Api): Promise<number> {
         ...(post.buttons.length ? { reply_markup: keyboardFor(post) } : {}),
       });
       published++;
+      // A bookkeeping error after a successful send must not send the post again.
+      await markPublished(post.id).catch(recordBotError);
       const link = channelPostUrl(settings.info_channel, sent.message_id);
       await api
         .sendMessage(

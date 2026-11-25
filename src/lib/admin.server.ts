@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { autopostTimesError } from "./autopost-cadence";
 import {
   dropAutoTexts,
   EDITABLE_TEXT_KEYS,
@@ -682,6 +683,8 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     const user = requirePerm(data.initData, "settings", "texts");
     const settings = hasPerm(user.id, "settings");
     const texts = hasPerm(user.id, "texts");
+    const timesError = autopostTimesError(data.values.ai_staff_post_times);
+    if (timesError) throw new Error(timesError);
     // A Stars price the bot can't use would silently fall back to the default
     // and stop matching USDT and roubles: refuse it instead.
     for (const k of STAR_PRICE_KEYS) {

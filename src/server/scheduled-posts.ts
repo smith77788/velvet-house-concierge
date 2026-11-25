@@ -1,4 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
+import { channelChatId } from "./channel";
+import { AUTOPOST_MAX_LATENESS_MINUTES, AUTOPOST_MIN_GAP_MINUTES } from "@/lib/autopost-cadence";
 
 // Scheduled channel posts: an admin builds a post exactly as for an immediate
 // publish, then picks a time instead of publishing now. A background job
@@ -21,6 +23,7 @@ export type ScheduledPost = {
   status: "pending" | "sent" | "failed" | "canceled";
   /** Earlier publish tries that hit a temporary Telegram/network error. */
   attempts: number;
+  skipReason?: "late" | "spacing" | null;
 };
 
 let _ready: Promise<void> | null = null;
@@ -48,6 +51,7 @@ function ensureScheduledPostsSchema(): Promise<void> {
         ON scheduled_posts(publish_at) WHERE status = 'pending'`;
     await s`CREATE INDEX IF NOT EXISTS idx_scheduled_posts_admin ON scheduled_posts(admin_tg_id)`;
     await s`ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0`;
+    await s`ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS skip_reason TEXT`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -66,6 +70,7 @@ type Row = {
   publish_at: string | Date;
   status: ScheduledPost["status"];
   attempts?: number | null;
+  skip_reason?: ScheduledPost["skipReason"];
 };
 
 const toPost = (r: Row): ScheduledPost => ({
@@ -79,6 +84,7 @@ const toPost = (r: Row): ScheduledPost => ({
   publishAt: new Date(r.publish_at).toISOString(),
   status: r.status,
   attempts: Number(r.attempts ?? 0),
+  skipReason: r.skip_reason ?? null,
 });
 
 /** Store a post to publish later. Returns its id. */
@@ -98,7 +104,7 @@ export async function schedulePost(
   const [row] = await s<{ id: string | number }[]>`
     INSERT INTO scheduled_posts (admin_tg_id, channel, photo_file_id, caption, buttons, label, publish_at)
     VALUES (
-      ${adminId}, ${post.channel}, ${post.photoFileId}, ${post.caption.slice(0, 1024)},
+      ${adminId}, ${channelChatId(post.channel)?.toLowerCase() ?? post.channel}, ${post.photoFileId}, ${post.caption.slice(0, 1024)},
       ${s.json((post.buttons ?? []) as never)}::jsonb, ${(post.label ?? "").slice(0, 80)},
       ${post.publishAt.toISOString()}
     )
@@ -129,23 +135,51 @@ export async function cancelScheduledPost(adminId: number, id: number): Promise<
 }
 
 /**
- * Atomically claim the next due post: mark it 'sent' and hand it back, so two
- * ticks (or two server processes) never publish the same post. If the actual
- * send then fails, the caller calls markFailed to surface it. Returns null when
- * nothing is due.
+ * Claim one due post, or cancel an unsafe autopilot slot. A transaction lock
+ * makes the channel spacing check atomic even across concurrent callers.
+ * 'sent' reserves the slot before the external API call; markPublished records
+ * its actual completion. This cannot guarantee exactly-once network delivery.
  */
-export async function claimDuePost(): Promise<ScheduledPost | null> {
+export async function claimDuePost(channelOverride?: string | null): Promise<ScheduledPost | null> {
   await ensureScheduledPostsSchema();
-  const [row] = await sql()<Row[]>`
-    UPDATE scheduled_posts SET status = 'sent', sent_at = now()
-    WHERE id = (
-      SELECT id FROM scheduled_posts
+  return sql().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('scheduled-posts:claim', 173))`;
+    const [post] = await tx<(Row & { late: boolean })[]>`
+      SELECT *, publish_at < clock_timestamp() - make_interval(mins => ${AUTOPOST_MAX_LATENESS_MINUTES}) AS late
+      FROM scheduled_posts
       WHERE status = 'pending' AND publish_at <= now()
-      ORDER BY publish_at ASC LIMIT 1
-      FOR UPDATE SKIP LOCKED
-    )
-    RETURNING *`;
-  return row ? toPost(row) : null;
+      ORDER BY publish_at ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED`;
+    if (!post) return null;
+    const channel = (
+      channelChatId(channelOverride) ??
+      channelChatId(post.channel) ??
+      post.channel
+    ).toLowerCase();
+    let reason: ScheduledPost["skipReason"] = null;
+    // Both automatic and owner-approved autopilot drafts carry this existing
+    // marker. It also protects posts queued before this release.
+    if (post.label.startsWith("ИИ ·")) {
+      if (post.late) reason = "late";
+      else {
+        const recent = await tx<{ channel: string }[]>`
+          SELECT DISTINCT channel FROM scheduled_posts
+          WHERE status = 'sent' AND sent_at > clock_timestamp() - make_interval(mins => ${AUTOPOST_MIN_GAP_MINUTES})`;
+        if (recent.some((r) => (channelChatId(r.channel) ?? r.channel).toLowerCase() === channel))
+          reason = "spacing";
+      }
+    }
+    const [row] = await tx<Row[]>`
+      UPDATE scheduled_posts SET status = ${reason ? "canceled" : "sent"},
+        sent_at = CASE WHEN ${reason !== null} THEN NULL ELSE clock_timestamp() END,
+        channel = ${channel}, skip_reason = ${reason}
+      WHERE id = ${post.id} RETURNING *`;
+    return toPost(row);
+  });
+}
+
+/** Call only after Telegram confirms delivery; never requeue if this write fails. */
+export async function markPublished(id: number): Promise<void> {
+  await sql()`UPDATE scheduled_posts SET sent_at = clock_timestamp() WHERE id = ${id} AND status = 'sent'`;
 }
 
 /** Most publish tries for one post before a temporary error counts as final. */

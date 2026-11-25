@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
 
 // Real Postgres only when TEST_DATABASE_URL is set (own empty database).
@@ -92,5 +92,73 @@ describe.skipIf(!url)("scheduled channel posts on Postgres", () => {
       { id: string }[]
     >`SELECT id FROM scheduled_posts WHERE id IN (${old}, ${pending})`;
     expect(left.map((r) => Number(r.id))).toEqual([pending]);
+  });
+
+  describe("autopilot cadence on the shared durable queue", () => {
+    beforeEach(async () => {
+      const { sql } = await import("./db");
+      await sql()`DELETE FROM scheduled_posts`;
+    });
+    const due = () => new Date(Date.now() - 60_000);
+    const ai = { ...base, label: "ИИ · Как это работает" };
+
+    it("allows only one of concurrent close autoposts, including existing queue entries", async () => {
+      await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      await mod.schedulePost(9101, { ...ai, publishAt: due() });
+      const claimed = await Promise.all([mod.claimDuePost(), mod.claimDuePost()]);
+      expect(claimed.filter((p) => p?.status === "sent")).toHaveLength(1);
+      expect(claimed.filter((p) => p?.skipReason === "spacing")).toHaveLength(1);
+      expect(await mod.claimDuePost()).toBeNull();
+    });
+
+    it("skips a day's backlog and still allows the current slot", async () => {
+      await mod.schedulePost(9100, { ...ai, publishAt: new Date(Date.now() - 8 * 3600_000) });
+      await mod.schedulePost(9100, { ...ai, publishAt: new Date(Date.now() - 3 * 3600_000) });
+      await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      expect(await mod.claimDuePost()).toMatchObject({ status: "canceled", skipReason: "late" });
+      expect(await mod.claimDuePost()).toMatchObject({ status: "canceled", skipReason: "late" });
+      expect(await mod.claimDuePost()).toMatchObject({ status: "sent", skipReason: null });
+    });
+
+    it("uses the actual configured destination, not obsolete channels in queued posts", async () => {
+      await mod.schedulePost(9100, { ...ai, channel: "@old_one", publishAt: due() });
+      await mod.schedulePost(9100, { ...ai, channel: "@old_two", publishAt: due() });
+      expect(await mod.claimDuePost("https://t.me/Current_Channel")).toMatchObject({
+        status: "sent",
+        channel: "@current_channel",
+      });
+      expect(await mod.claimDuePost("@CURRENT_CHANNEL")).toMatchObject({
+        status: "canceled",
+        skipReason: "spacing",
+      });
+    });
+
+    it("keeps separate channel cadences and permits the next post after two hours", async () => {
+      const { sql } = await import("./db");
+      const first = await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      await mod.claimDuePost();
+      await mod.schedulePost(9100, { ...ai, channel: "@other_channel", publishAt: due() });
+      expect((await mod.claimDuePost())?.status).toBe("sent");
+      await sql()`UPDATE scheduled_posts SET sent_at = now() - interval '121 minutes' WHERE id = ${first}`;
+      await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      expect((await mod.claimDuePost())?.status).toBe("sent");
+    });
+
+    it("respects manual schedules but keeps an autopost away from a scheduled manual post", async () => {
+      await mod.schedulePost(9100, { ...base, publishAt: due() });
+      await mod.schedulePost(9100, { ...base, publishAt: due() });
+      await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      expect((await mod.claimDuePost())?.status).toBe("sent");
+      expect((await mod.claimDuePost())?.status).toBe("sent");
+      expect((await mod.claimDuePost())?.skipReason).toBe("spacing");
+    });
+
+    it("does not count a failed send as a publication", async () => {
+      const id = await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      await mod.claimDuePost();
+      await mod.markFailed(id);
+      await mod.schedulePost(9100, { ...ai, publishAt: due() });
+      expect((await mod.claimDuePost())?.status).toBe("sent");
+    });
   });
 });

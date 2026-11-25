@@ -49,19 +49,20 @@ describe("AI reception", () => {
   });
 
   it("files the request only when everything is known and confirmed", () => {
+    const now = new Date("2026-11-24T12:00:00Z");
     const a = parseReceptionAnswer(
       { reply: "Записала!", booking: full, intent: "booking", confirmed: true },
       emptyBooking(),
     )!;
-    const step = decide(state(), a);
+    const step = decide(state(), a, now);
     expect(step.fileLead).toBe(true);
     expect(step.state.stage).toBe("booked");
-    const notYet = decide(state(), { ...a, confirmed: false });
+    const notYet = decide(state(), { ...a, confirmed: false }, now);
     expect(notYet.fileLead).toBe(false);
-    const partial = decide(state(), { ...a, booking: { ...full, time: "" } });
+    const partial = decide(state(), { ...a, booking: { ...full, time: "" } }, now);
     expect(partial.fileLead).toBe(false);
     // Already filed: a second «да» files nothing.
-    expect(decide(state({ stage: "booked" }), a).fileLead).toBe(false);
+    expect(decide(state({ stage: "booked" }), a, now).fileLead).toBe(false);
   });
 
   it("hands over to a person and stays quiet", () => {

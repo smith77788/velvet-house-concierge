@@ -368,7 +368,7 @@ export function AiStaffPanel() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label="Время постов (МСК)"
-            hint="Через запятую. Пусто — 01:00, 13:00, 19:00, 22:30; «0» — не публиковать."
+            hint="Между постами минимум 2 часа, включая полночь. Пусто — 01:00, 13:00, 19:00, 22:30; «0» — не публиковать."
           >
             <input
               className={INPUT}
