@@ -181,6 +181,11 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "карта/кошелёк и условия текстом — или фото QR-кода для оплаты (условия в подписи к фото); сумму и предоплату по цене анкеты ИИ подставит сам ({сумма}, {предоплата}); «-» — убрать и текст, и QR",
     group: "a",
   },
+  ai_staff_pay_purpose: {
+    label: "Касса: назначение платежа",
+    hint: "что гость должен указать в назначении перевода, например «Оплата консультационных услуг»; гость скопирует его одним нажатием; «-» — не указывать",
+    group: "a",
+  },
   ai_staff_deposit_percent: {
     label: "Касса: предоплата, %",
     hint: "доля от стоимости по анкете, например «30»; пусто — гость платит всю сумму",
@@ -240,6 +245,7 @@ export const PROMPT_TTL_MS = 15 * 60 * 1000;
 const awaiting = new Map<number, Pending>();
 const PAY_DETAILS_KEY = "ai_staff_pay_details";
 const PAY_QR_KEY = "ai_staff_pay_qr";
+const PAY_QR_TEXT_KEY = "ai_staff_pay_qr_text";
 
 export function cancelMenuPrompt(adminId: number): boolean {
   return awaiting.delete(adminId);
@@ -749,7 +755,10 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     const value = raw === "-" || raw === "—" ? "" : raw;
     try {
       await setSetting(pending.settingKey, value);
-      if (pending.settingKey === PAY_DETAILS_KEY && !value) await setSetting(PAY_QR_KEY, "");
+      if (pending.settingKey === PAY_DETAILS_KEY && !value) {
+        await setSetting(PAY_QR_KEY, "");
+        await setSetting(PAY_QR_TEXT_KEY, "");
+      }
     } catch (e) {
       console.error("[menu] setSetting failed:", e);
       recordBotError(e);
@@ -782,8 +791,26 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     awaiting.delete(from);
     const fileId = ctx.message.photo.at(-1)!.file_id;
     const caption = (ctx.message.caption ?? "").trim();
+    // Read the code itself, so the guest gets a link/code to copy as well.
+    let qrText = "";
+    try {
+      const file = await ctx.api.getFile(fileId);
+      const token = process.env.BOT_TOKEN?.trim();
+      if (file.file_path && token) {
+        const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (res.ok) {
+          const { decodeQr } = await import("@/server/ai-staff/qr");
+          qrText = (await decodeQr(Buffer.from(await res.arrayBuffer()))) ?? "";
+        }
+      }
+    } catch (e) {
+      console.warn("[menu] QR read failed:", e instanceof Error ? e.message : e);
+    }
     try {
       await setSetting(PAY_QR_KEY, fileId);
+      await setSetting(PAY_QR_TEXT_KEY, qrText);
       if (caption) await setSetting(PAY_DETAILS_KEY, caption);
     } catch (e) {
       recordBotError(e);
@@ -796,7 +823,11 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       "✅ QR-код для оплаты сохранён — касса отправит его гостю вместе с суммой" +
         (caption
           ? " и условиями из подписи."
-          : ". Условия оплаты можно добавить текстом в ту же настройку (QR при этом останется)."),
+          : ". Условия оплаты можно добавить текстом в ту же настройку (QR при этом останется).") +
+        (qrText
+          ? `\n\nСодержимое QR прочитано — гость сможет скопировать его кнопкой:\n<code>${esc(short(qrText, 300))}</code>`
+          : "\n\n⚠️ Содержимое QR прочитать не удалось: гостю уйдёт только картинка. Пришлите QR чётче (скриншот, без бликов)."),
+      { parse_mode: "HTML" },
     );
     await show(
       ctx,

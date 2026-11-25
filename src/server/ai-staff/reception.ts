@@ -204,36 +204,79 @@ export function quoteFor(cat: Catalogue, b: Booking, depositPercent: number): Qu
  * The cashier's message: the booking, the price and the owner's details.
  * {сумма} and {предоплата} in the owner's text are filled in.
  */
+const escHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export type PaymentExtras = {
+  /** The payment purpose the owner set: the guest must type it exactly. */
+  purpose?: string;
+  /** What the owner's QR code holds (a payment link or code), read from the picture. */
+  qrText?: string;
+  /** The bank requisites read from a bank QR, shown for copying by hand. */
+  bank?: [string, string][];
+};
+
+/**
+ * The cashier's message (Telegram HTML): the booking, the price and the
+ * owner's details. The QR's content and the payment purpose are in <code>,
+ * which copies with a tap; {сумма}, {предоплата} and {назначение} in the
+ * owner's text are filled in.
+ */
 export function paymentMessage(
   b: Booking,
   quote: Quote | null,
   details: string,
   lang: "ru" | "en",
+  extras: PaymentExtras = {},
 ): string {
   const money = (n: number) =>
     quote ? formatAmount({ from: n, currency: quote.guide.currency }, lang) : "";
-  const what = [b.profile, b.date, b.time, b.duration].filter(Boolean).join(", ");
+  const what = escHtml([b.profile, b.date, b.time, b.duration].filter(Boolean).join(", "));
   const due = quote ? money(quote.deposit ?? quote.total) : "";
-  const lines =
-    lang === "en"
-      ? [
-          `Your booking: ${what}.`,
-          quote ? `Price: ${money(quote.total)}.` : "The manager will confirm the exact amount.",
-          quote?.deposit ? `Prepayment to confirm the booking: ${money(quote.deposit)}.` : "",
-        ]
-      : [
-          `Ваша бронь: ${what}.`,
-          quote ? `Стоимость: ${money(quote.total)}.` : "Точную сумму подтвердит менеджер.",
-          quote?.deposit ? `Предоплата для подтверждения брони: ${money(quote.deposit)}.` : "",
-        ];
-  const filled = details
-    .replaceAll("{сумма}", quote ? money(quote.total) : "—")
-    .replaceAll("{предоплата}", due || "—");
-  const tail =
-    lang === "en"
-      ? "After paying, send the receipt or a screenshot here."
-      : "После оплаты пришлите сюда чек или скриншот.";
-  return [lines.filter(Boolean).join("\n"), filled, tail].filter(Boolean).join("\n\n");
+  const purpose = (extras.purpose ?? "").trim();
+  const qr = (extras.qrText ?? "").trim();
+  const en = lang === "en";
+  const lines = [
+    en ? `<b>Your booking:</b> ${what}.` : `<b>Ваша бронь:</b> ${what}.`,
+    quote
+      ? en
+        ? `Price: <b>${money(quote.total)}</b>.`
+        : `Стоимость: <b>${money(quote.total)}</b>.`
+      : en
+        ? "The manager will confirm the exact amount."
+        : "Точную сумму подтвердит менеджер.",
+    quote?.deposit
+      ? en
+        ? `Prepayment to confirm the booking: <b>${money(quote.deposit)}</b>.`
+        : `Предоплата для подтверждения брони: <b>${money(quote.deposit)}</b>.`
+      : "",
+  ];
+  const filled = escHtml(
+    details
+      .replaceAll("{сумма}", quote ? money(quote.total) : "—")
+      .replaceAll("{предоплата}", due || "—")
+      .replaceAll("{назначение}", purpose || "—"),
+  );
+  const bank = extras.bank ?? [];
+  const copy = [
+    bank.length
+      ? (en
+          ? "Scan the QR code in your bank app: the amount and the reference are already filled in. Or pay by the details:\n"
+          : "Отсканируйте QR-код в приложении банка — сумма и назначение уже заполнены. Или оплатите по реквизитам:\n") +
+        bank.map(([k, v]) => `${escHtml(k)}: <code>${escHtml(v)}</code>`).join("\n")
+      : "",
+    qr && !bank.length
+      ? `${en ? "Payment link / code" : "Ссылка / код для оплаты"}:\n<code>${escHtml(qr)}</code>`
+      : "",
+    purpose
+      ? `${en ? "Payment reference (enter exactly)" : "Назначение платежа (укажите точно так)"}:\n<code>${escHtml(purpose)}</code>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const tail = en
+    ? "Tap the text above to copy it. After paying, send the receipt or a screenshot here."
+    : "Нажмите на текст выше, чтобы скопировать. После оплаты пришлите сюда чек или скриншот.";
+  return [lines.filter(Boolean).join("\n"), filled, copy, tail].filter(Boolean).join("\n\n");
 }
 
 export function buildReceptionPrompt(input: {

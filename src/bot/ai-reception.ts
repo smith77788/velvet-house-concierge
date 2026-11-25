@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Api, type Bot } from "grammy";
+import { InlineKeyboard, InputFile, type Api, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { BRAND } from "@/lib/site";
 import { addEvent } from "@/server/crm";
@@ -24,6 +24,8 @@ import {
 import { hasPayment, readAiStaffSettings, type AiStaffSettings } from "@/server/ai-staff/settings";
 import { formatAmount, priceGuideOf } from "@/lib/price-guide";
 import { adminIdsWith, hasPerm } from "@/server/telegram-auth";
+import { htmlToPlain } from "@/server/guest-message";
+import { bankField, bankLines, parseBankQr, personalBankQr, renderQr } from "@/server/ai-staff/qr";
 import { recordBotError } from "./status";
 
 // The reception, cashier and CRM roles of the AI employee in the bot.
@@ -117,17 +119,29 @@ async function paymentFor(
   b: Booking,
   s: AiStaffSettings,
   lang: "ru" | "en",
-): Promise<{ text: string; quote: Quote | null }> {
+): Promise<{ text: string; quote: Quote | null; qrPayload: string }> {
   const cat = await catalogue();
   const quote = quoteFor(cat.list, b, s.depositPercent);
+  const bank = s.payQrText ? parseBankQr(s.payQrText) : null;
+  // A bank QR is drawn anew with this guest's amount (roubles only) and purpose.
+  const rub = quote && quote.guide.currency === "RUB" ? (quote.deposit ?? quote.total) : null;
+  const qrPayload = bank ? personalBankQr(bank, { rub, purpose: s.payPurpose }) : "";
   const details =
     s.payDetails ||
-    (s.payQr
+    (s.payQr && !bank
       ? lang === "en"
         ? "Pay by the QR code in the picture."
         : "Оплата по QR-коду на картинке."
       : "");
-  return { text: paymentMessage(b, quote, details, lang), quote };
+  return {
+    text: paymentMessage(b, quote, details, lang, {
+      purpose: s.payPurpose,
+      qrText: s.payQrText,
+      bank: bank ? bankLines(bank, lang) : undefined,
+    }),
+    quote,
+    qrPayload,
+  };
 }
 
 const quoteLine = (q: Quote | null) =>
@@ -168,25 +182,59 @@ async function toManagers(
   }
 }
 
+/** One-tap copy of the QR's content and the purpose; a pay link opens directly. */
+export function paymentKeyboard(
+  s: Pick<AiStaffSettings, "payQrText" | "payPurpose">,
+  lang: "ru" | "en",
+): InlineKeyboard | undefined {
+  const kb = new InlineKeyboard();
+  const qr = s.payQrText.trim();
+  const bank = qr ? parseBankQr(qr) : null;
+  const en = lang === "en";
+  if (bank) {
+    const acc = bankField(bank, "PersonalAcc");
+    if (acc && acc.length <= 256)
+      kb.copyText(en ? "📋 Copy account" : "📋 Скопировать счёт", acc).row();
+  } else if (/^https:\/\/\S+$/i.test(qr) && qr.length <= 2000) {
+    kb.url(en ? "💳 Open payment" : "💳 Открыть оплату", qr).row();
+    if (qr.length <= 256) kb.copyText(en ? "📋 Copy link" : "📋 Скопировать ссылку", qr).row();
+  } else if (qr && qr.length <= 256) {
+    kb.copyText(en ? "📋 Copy payment code" : "📋 Скопировать код оплаты", qr).row();
+  }
+  const purpose = s.payPurpose.trim();
+  if (purpose && purpose.length <= 256)
+    kb.copyText(en ? "📋 Copy reference" : "📋 Скопировать назначение", purpose).row();
+  return kb.inline_keyboard.flat().length ? kb : undefined;
+}
+
 /** The payment message, over the owner's QR code when there is one; archived. */
 async function sendPayment(
   api: Api,
   clientId: string,
   chatId: number,
   text: string,
-  qr: string,
+  s: Pick<AiStaffSettings, "payQr" | "payQrText" | "payPurpose">,
+  lang: "ru" | "en" = "ru",
+  qrPayload = "",
 ): Promise<boolean> {
-  if (!qr) return toGuest(api, clientId, chatId, text);
+  const kb = paymentKeyboard(s, lang);
+  const extra = { parse_mode: "HTML" as const, ...(kb ? { reply_markup: kb } : {}) };
   try {
-    const fits = text.length <= 1024;
-    await api.sendPhoto(chatId, qr, fits ? { caption: text } : {});
-    if (!fits) await api.sendMessage(chatId, text);
+    // This guest's own QR (amount and purpose inside), else the owner's picture.
+    const own = qrPayload ? await renderQr(qrPayload).catch(() => null) : null;
+    const picture = own ? new InputFile(own, "qr.png") : s.payQr;
+    if (picture && text.length <= 1024)
+      await api.sendPhoto(chatId, picture, { caption: text, ...extra });
+    else {
+      if (picture) await api.sendPhoto(chatId, picture);
+      await api.sendMessage(chatId, text, extra);
+    }
     await storeMessage({
       clientId,
       direction: "out",
-      text,
-      media: "фото",
-      fileId: qr,
+      text: htmlToPlain(text),
+      media: s.payQr ? "фото" : null,
+      fileId: s.payQr || null,
       author: AI_AUTHOR,
       delivered: true,
     });
@@ -381,7 +429,17 @@ async function receptionTurnFor(
     const cashier = settings.modes.cashier;
     const pay = await paymentFor(next.booking, settings, en(guest) ? "en" : "ru");
     if (cashier === "auto" && hasPayment(settings) && plan === "auto") {
-      if (await sendPayment(api, clientId, guest.id, pay.text, settings.payQr))
+      if (
+        await sendPayment(
+          api,
+          clientId,
+          guest.id,
+          pay.text,
+          settings,
+          en(guest) ? "en" : "ru",
+          pay.qrPayload,
+        )
+      )
         next = { ...next, stage: "await_payment" };
       await toManagers(
         api,
@@ -444,7 +502,9 @@ export function registerAiReception(bot: Bot): void {
     const st = await loadState(clientId);
     const pay = await paymentFor(st.booking, s, "ru");
     const chat = Number((await clientBrief(clientId).catch(() => null))?.tg_user_id ?? 0);
-    const ok = chat ? await sendPayment(ctx.api, clientId, chat, pay.text, s.payQr) : false;
+    const ok = chat
+      ? await sendPayment(ctx.api, clientId, chat, pay.text, s, "ru", pay.qrPayload)
+      : false;
     await ctx.answerCallbackQuery({
       text: ok ? "Реквизиты отправлены" : chat ? "Не доставлено" : "У клиента нет Telegram",
     });

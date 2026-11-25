@@ -24,6 +24,8 @@ export const AI_STAFF_KEYS = {
   postTimes: "ai_staff_post_times",
   payDetails: "ai_staff_pay_details",
   payQr: "ai_staff_pay_qr",
+  payQrText: "ai_staff_pay_qr_text",
+  payPurpose: "ai_staff_pay_purpose",
   depositPercent: "ai_staff_deposit_percent",
   guestHours: "ai_staff_guest_hours",
   reportTime: "ai_staff_report_time",
@@ -153,6 +155,10 @@ export type AiStaffSettings = {
   payDetails: string;
   /** Telegram file_id of the payment QR code the owner sent; empty = none. */
   payQr: string;
+  /** What the QR code holds, read from the picture; the guest can copy it. */
+  payQrText: string;
+  /** The payment purpose («назначение платежа») the guest must type. */
+  payPurpose: string;
   /** Prepayment share of the estimated price, 1–99; 0 = the whole amount. */
   depositPercent: number;
   /** Moscow hours when the duty officer may write to guests first. */
@@ -216,6 +222,8 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
     postTimes: parsePostTimes(raw[AI_STAFF_KEYS.postTimes]),
     payDetails: (raw[AI_STAFF_KEYS.payDetails] ?? "").trim().slice(0, 1500),
     payQr: (raw[AI_STAFF_KEYS.payQr] ?? "").trim().slice(0, 300),
+    payQrText: (raw[AI_STAFF_KEYS.payQrText] ?? "").trim().slice(0, 2000),
+    payPurpose: (raw[AI_STAFF_KEYS.payPurpose] ?? "").trim().slice(0, 210),
     depositPercent: (() => {
       const n = Number((raw[AI_STAFF_KEYS.depositPercent] ?? "").replace("%", "").trim());
       return Number.isFinite(n) && n > 0 && n < 100 ? Math.round(n) : 0;

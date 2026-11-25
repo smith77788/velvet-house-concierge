@@ -166,7 +166,7 @@ describe("AI reception prices and duty", () => {
     expect(q.deposit).toBe(18_000);
     expect(quoteFor(cat, { ...b, profile: "Вера" }, 30)).toBeNull();
     const msg = paymentMessage(b, q, "Карта Т-Банк, к оплате {предоплата}", "ru");
-    expect(msg).toMatch(/Стоимость: 60\s000\s₽/);
+    expect(msg).toMatch(/Стоимость: <b>60\s000\s₽/);
     expect(msg).toMatch(/к оплате 18\s000\s₽/);
     expect(msg).toContain("пришлите сюда чек");
     expect(paymentMessage(b, null, "Карта", "ru")).toContain("Точную сумму подтвердит менеджер");
