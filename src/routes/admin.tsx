@@ -165,6 +165,9 @@ const ClubPaymentsPanel = lazy(() =>
 const PlacementPanel = lazy(() =>
   import("@/components/admin/PlacementPanel").then((m) => ({ default: m.PlacementPanel })),
 );
+const DealsPanel = lazy(() =>
+  import("@/components/admin/DealsPanel").then((m) => ({ default: m.DealsPanel })),
+);
 const LivePanel = lazy(() =>
   import("@/components/admin/LivePanel").then((m) => ({ default: m.LivePanel })),
 );
@@ -411,6 +414,8 @@ function AdminWorkspace({
                   <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
                 ) : current === "live" ? (
                   <LivePanel onOpenClient={allowed.has("clients") ? openClientCard : undefined} />
+                ) : current === "deals" ? (
+                  <DealsPanel onOpenClient={allowed.has("clients") ? openClientCard : undefined} />
                 ) : current === "overview" ? (
                   onlyOverview ? null : (
                     <OverviewPanel

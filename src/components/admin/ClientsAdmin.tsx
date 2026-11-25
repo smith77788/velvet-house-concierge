@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { VaultThread } from "./VaultThread";
+import { DealBox } from "./DealsPanel";
 import { plainBrandName } from "@/lib/brand-name";
 import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
@@ -1431,6 +1432,7 @@ function Overview({
           «Доступ закрыт», заявки и оплаты от него не принимаются.
         </div>
       )}
+      <DealBox clientId={c.id} />
       <div>
         <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">Статус</div>
         <div className="flex flex-wrap gap-1.5">
@@ -2323,6 +2325,8 @@ const EVENT_ICON: Record<string, string> = {
   merge: "⇄",
   selection: "🎁",
   selection_open: "👀",
+  deal_stage: "▸",
+  manager_chat: "🔒",
 };
 
 function Timeline({ card }: { card: ClientCard }) {

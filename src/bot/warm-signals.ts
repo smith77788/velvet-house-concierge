@@ -2,6 +2,7 @@ import type { Api } from "grammy";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { takeWarmSignals, type WarmSignal } from "@/server/warm-signals";
+import { advanceDeals } from "@/server/deals";
 import { prunePresence, takeReturnSignals, type ReturnSignal } from "@/server/app-presence";
 import {
   CARDS_SHOWN,
@@ -163,9 +164,19 @@ export function startWarmSignals(api: Api, webAppUrl: string): void {
     }
   };
   setTimeout(sweep, 120_000).unref?.();
+  // Deal funnel: move deals forward from what happened in the CRM.
+  const deals = async () => {
+    try {
+      await advanceDeals();
+    } catch (e) {
+      console.error("[deals] sweep failed:", e);
+    }
+  };
+  setTimeout(deals, 90_000).unref?.();
   timer = setInterval(() => {
     void sweep();
     void digest();
+    void deals();
   }, 5 * 60_000);
   timer.unref?.();
   const fast = setInterval(() => {

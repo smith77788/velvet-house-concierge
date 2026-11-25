@@ -11,6 +11,7 @@ import {
   Flag,
   Gift,
   Inbox,
+  Kanban,
   Radio,
   LayoutDashboard,
   MapPin,
@@ -40,6 +41,7 @@ export type Tab =
   | "live"
   | "overview"
   | "clients"
+  | "deals"
   | "base"
   | "profiles"
   | "imports"
@@ -112,6 +114,14 @@ export const TABS: TabDef[] = [
     label: "Клиенты",
     desc: "База гостей: история заявок, заметки, статусы и напоминания.",
     icon: Contact,
+    group: "work",
+    perm: "leads",
+  },
+  {
+    id: "deals",
+    label: "Воронка",
+    desc: "Клиенты по этапам сделки: интерес, на связи, подбор, обсуждаем, сделка.",
+    icon: Kanban,
     group: "work",
     perm: "leads",
   },
