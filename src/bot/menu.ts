@@ -178,7 +178,7 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   },
   ai_staff_pay_details: {
     label: "Касса: реквизиты и условия предоплаты",
-    hint: "карта/кошелёк и условия; сумму и предоплату по цене анкеты ИИ подставит сам ({сумма}, {предоплата}); «-» — убрать",
+    hint: "карта/кошелёк и условия текстом — или фото QR-кода для оплаты (условия в подписи к фото); сумму и предоплату по цене анкеты ИИ подставит сам ({сумма}, {предоплата}); «-» — убрать и текст, и QR",
     group: "a",
   },
   ai_staff_deposit_percent: {
@@ -238,6 +238,8 @@ export const PROMPT_TTL_MS = 15 * 60 * 1000;
 
 /** Admin id → value they are about to type. */
 const awaiting = new Map<number, Pending>();
+const PAY_DETAILS_KEY = "ai_staff_pay_details";
+const PAY_QR_KEY = "ai_staff_pay_qr";
 
 export function cancelMenuPrompt(adminId: number): boolean {
   return awaiting.delete(adminId);
@@ -747,6 +749,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     const value = raw === "-" || raw === "—" ? "" : raw;
     try {
       await setSetting(pending.settingKey, value);
+      if (pending.settingKey === PAY_DETAILS_KEY && !value) await setSetting(PAY_QR_KEY, "");
     } catch (e) {
       console.error("[menu] setSetting failed:", e);
       recordBotError(e);
@@ -766,6 +769,40 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         ? await settingsScreen(pending.back.group)
         : await textKeyScreen(pending.back.key);
     await show(ctx, screen, false);
+  });
+
+  // The cashier's details may be a payment QR code: a photo (with the details
+  // in its caption) while «Касса: реквизиты» is being edited. Without this the
+  // photo went to the profile intake as a new profile.
+  bot.on("message:photo", async (ctx, next) => {
+    const from = ctx.from?.id;
+    const pending = from ? awaiting.get(from) : undefined;
+    if (!from || !guard(ctx) || pending?.settingKey !== PAY_DETAILS_KEY) return next();
+    if (Date.now() - (pending.at ?? 0) > PROMPT_TTL_MS) return next();
+    awaiting.delete(from);
+    const fileId = ctx.message.photo.at(-1)!.file_id;
+    const caption = (ctx.message.caption ?? "").trim();
+    try {
+      await setSetting(PAY_QR_KEY, fileId);
+      if (caption) await setSetting(PAY_DETAILS_KEY, caption);
+    } catch (e) {
+      recordBotError(e);
+      await ctx.reply("❌ Не удалось сохранить. Проверьте базу данных (📊 Состояние бота).");
+      return;
+    }
+    if (pending.promptId)
+      await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
+    await ctx.reply(
+      "✅ QR-код для оплаты сохранён — касса отправит его гостю вместе с суммой" +
+        (caption
+          ? " и условиями из подписи."
+          : ". Условия оплаты можно добавить текстом в ту же настройку (QR при этом останется)."),
+    );
+    await show(
+      ctx,
+      await settingsScreen(pending.back.kind === "settings" ? pending.back.group : "a"),
+      false,
+    );
   });
 
   bot.callbackQuery(/^m:(.+)$/, async (ctx) => {

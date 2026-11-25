@@ -23,6 +23,7 @@ export const AI_STAFF_KEYS = {
   signature: "ai_staff_signature",
   postTimes: "ai_staff_post_times",
   payDetails: "ai_staff_pay_details",
+  payQr: "ai_staff_pay_qr",
   depositPercent: "ai_staff_deposit_percent",
   guestHours: "ai_staff_guest_hours",
   reportTime: "ai_staff_report_time",
@@ -150,6 +151,8 @@ export type AiStaffSettings = {
   postTimes: string[];
   /** What the cashier sends a guest to pay: the owner's details and terms, verbatim. */
   payDetails: string;
+  /** Telegram file_id of the payment QR code the owner sent; empty = none. */
+  payQr: string;
   /** Prepayment share of the estimated price, 1–99; 0 = the whole amount. */
   depositPercent: number;
   /** Moscow hours when the duty officer may write to guests first. */
@@ -212,6 +215,7 @@ export function parseAiStaffSettings(raw: Record<string, string | undefined>): A
     signature: (raw[AI_STAFF_KEYS.signature] ?? "").trim().slice(0, 80),
     postTimes: parsePostTimes(raw[AI_STAFF_KEYS.postTimes]),
     payDetails: (raw[AI_STAFF_KEYS.payDetails] ?? "").trim().slice(0, 1500),
+    payQr: (raw[AI_STAFF_KEYS.payQr] ?? "").trim().slice(0, 300),
     depositPercent: (() => {
       const n = Number((raw[AI_STAFF_KEYS.depositPercent] ?? "").replace("%", "").trim());
       return Number.isFinite(n) && n > 0 && n < 100 ? Math.round(n) : 0;
@@ -237,3 +241,7 @@ export async function readAiStaffSettings(): Promise<AiStaffSettings> {
   const raw = await getSettings().catch(() => ({}) as Record<string, string>);
   return parseAiStaffSettings(raw);
 }
+
+/** The cashier has something to send: details text, a QR code, or both. */
+export const hasPayment = (s: Pick<AiStaffSettings, "payDetails" | "payQr">) =>
+  !!(s.payDetails || s.payQr);

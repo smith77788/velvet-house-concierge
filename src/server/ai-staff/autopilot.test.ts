@@ -56,3 +56,12 @@ describe("guest hours and defaults", async () => {
     expect(parseGuestHours("junk")).toEqual([0, 24]);
   });
 });
+
+describe("cashier QR code", async () => {
+  const { hasPayment, parseAiStaffSettings } = await import("./settings");
+  it("counts a QR code alone as payment details", () => {
+    expect(hasPayment(parseAiStaffSettings({}))).toBe(false);
+    expect(hasPayment(parseAiStaffSettings({ ai_staff_pay_qr: "AgACAgIAAxk" }))).toBe(true);
+    expect(parseAiStaffSettings({ ai_staff_pay_qr: "AgACAgIAAxk" }).payQr).toBe("AgACAgIAAxk");
+  });
+});

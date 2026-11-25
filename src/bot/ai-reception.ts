@@ -21,7 +21,7 @@ import {
   type Quote,
   type ReceptionState,
 } from "@/server/ai-staff/reception";
-import { readAiStaffSettings, type AiStaffSettings } from "@/server/ai-staff/settings";
+import { hasPayment, readAiStaffSettings, type AiStaffSettings } from "@/server/ai-staff/settings";
 import { formatAmount, priceGuideOf } from "@/lib/price-guide";
 import { adminIdsWith, hasPerm } from "@/server/telegram-auth";
 import { recordBotError } from "./status";
@@ -120,7 +120,14 @@ async function paymentFor(
 ): Promise<{ text: string; quote: Quote | null }> {
   const cat = await catalogue();
   const quote = quoteFor(cat.list, b, s.depositPercent);
-  return { text: paymentMessage(b, quote, s.payDetails, lang), quote };
+  const details =
+    s.payDetails ||
+    (s.payQr
+      ? lang === "en"
+        ? "Pay by the QR code in the picture."
+        : "Оплата по QR-коду на картинке."
+      : "");
+  return { text: paymentMessage(b, quote, details, lang), quote };
 }
 
 const quoteLine = (q: Quote | null) =>
@@ -158,6 +165,35 @@ async function toManagers(
         ...(kb ? { reply_markup: kb } : {}),
       })
       .catch(() => undefined);
+  }
+}
+
+/** The payment message, over the owner's QR code when there is one; archived. */
+async function sendPayment(
+  api: Api,
+  clientId: string,
+  chatId: number,
+  text: string,
+  qr: string,
+): Promise<boolean> {
+  if (!qr) return toGuest(api, clientId, chatId, text);
+  try {
+    const fits = text.length <= 1024;
+    await api.sendPhoto(chatId, qr, fits ? { caption: text } : {});
+    if (!fits) await api.sendMessage(chatId, text);
+    await storeMessage({
+      clientId,
+      direction: "out",
+      text,
+      media: "фото",
+      fileId: qr,
+      author: AI_AUTHOR,
+      delivered: true,
+    });
+    return true;
+  } catch (e) {
+    recordBotError(e);
+    return false;
   }
 }
 
@@ -344,8 +380,8 @@ async function receptionTurnFor(
   if (step.fileLead) {
     const cashier = settings.modes.cashier;
     const pay = await paymentFor(next.booking, settings, en(guest) ? "en" : "ru");
-    if (cashier === "auto" && settings.payDetails && plan === "auto") {
-      if (await toGuest(api, clientId, guest.id, pay.text))
+    if (cashier === "auto" && hasPayment(settings) && plan === "auto") {
+      if (await sendPayment(api, clientId, guest.id, pay.text, settings.payQr))
         next = { ...next, stage: "await_payment" };
       await toManagers(
         api,
@@ -353,7 +389,7 @@ async function receptionTurnFor(
         undefined,
         !!pay.quote,
       );
-    } else if (cashier !== "off" && settings.payDetails) {
+    } else if (cashier !== "off" && hasPayment(settings)) {
       await toManagers(
         api,
         `💳 ${who}: заявка оформлена. ${esc(quoteLine(pay.quote))}.\nОтправить гостю сумму и реквизиты?`,
@@ -398,7 +434,7 @@ export function registerAiReception(bot: Bot): void {
       return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
     const clientId = ctx.match[1];
     const s = await readAiStaffSettings();
-    if (!s.payDetails)
+    if (!hasPayment(s))
       return void (await ctx.answerCallbackQuery({
         text: "Реквизиты не заданы: «🤖 ИИ-сотрудник → ✍️ Имя, правила…».",
         show_alert: true,
@@ -407,11 +443,12 @@ export function registerAiReception(bot: Bot): void {
       return void (await ctx.answerCallbackQuery({ text: "Реквизиты уже отправлены." }));
     const st = await loadState(clientId);
     const pay = await paymentFor(st.booking, s, "ru");
-    const r = await sendToClient(clientId, pay.text, AI_AUTHOR);
+    const chat = Number((await clientBrief(clientId).catch(() => null))?.tg_user_id ?? 0);
+    const ok = chat ? await sendPayment(ctx.api, clientId, chat, pay.text, s.payQr) : false;
     await ctx.answerCallbackQuery({
-      text: r.ok ? "Реквизиты отправлены" : (r.reason ?? "Не доставлено"),
+      text: ok ? "Реквизиты отправлены" : chat ? "Не доставлено" : "У клиента нет Telegram",
     });
-    if (r.ok) {
+    if (ok) {
       await addEvent(clientId, "ai", "Отправлены реквизиты для предоплаты", actor(ctx.from)).catch(
         () => {},
       );

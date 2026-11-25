@@ -6,6 +6,7 @@ import { providerStatus } from "@/server/ai-staff/providers";
 import {
   ADDRESS_LABEL,
   ADDRESSES,
+  hasPayment,
   AI_STAFF_KEYS,
   nextIn,
   PROVIDER_CHOICES,
@@ -108,8 +109,8 @@ export async function aiStaffScreen(): Promise<{ text: string; kb: InlineKeyboar
     "<b>Касса</b>: " +
       (s.modes.cashier === "off"
         ? "выключена"
-        : !s.payDetails
-          ? "реквизиты не заданы — добавьте в «✍️ Имя, правила…»"
+        : !hasPayment(s)
+          ? "реквизиты не заданы — добавьте текст или фото QR-кода в «✍️ Имя, правила…»"
           : s.modes.cashier === "auto"
             ? "реквизиты уходят гостю сразу после заявки"
             : "реквизиты отправляет менеджер кнопкой") +
@@ -233,10 +234,10 @@ export function registerAiStaff(bot: Bot, opts: { isAdmin: (id?: number) => bool
     }
     const s = await readAiStaffSettings();
     await ctx.answerCallbackQuery({
-      text: s.payDetails
+      text: hasPayment(s)
         ? "Готово: ИИ-сотрудник работает сам."
         : "Готово. Добавьте реквизиты кассы в «✍️ Имя, правила, реквизиты…», иначе гостям не уйдут реквизиты.",
-      show_alert: !s.payDetails,
+      show_alert: !hasPayment(s),
     });
     await show(ctx);
   });
