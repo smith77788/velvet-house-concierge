@@ -1,4 +1,9 @@
 import { normalizePhone, normalizeTelegram } from "@/lib/contacts";
+import {
+  parseTrustedManagers,
+  TRUSTED_MANAGERS_KEY,
+  type TrustedContact,
+} from "@/lib/trusted-managers";
 
 // "Is this really Trump Curves?" Impostors write to guests in the agency's name
 // (a look-alike @username, a copy of the site, "a deposit for the taxi" to a
@@ -7,8 +12,8 @@ import { normalizePhone, normalizeTelegram } from "@/lib/contacts";
 //
 // Only what the agency already shows to clients is checked: the public
 // contacts, the bot, the channel, the site and the payment details the bot
-// sends for club access. Managers' personal accounts are never revealed or
-// confirmed (a probe must not out a member of staff).
+// sends for club access, plus contacts explicitly approved by the owner.
+// Staff accounts and private profile contacts are never imported implicitly.
 
 export type CheckKind = "telegram" | "phone" | "email" | "site" | "payment";
 export type OfficialRole =
@@ -19,6 +24,7 @@ export type ParsedCheck = { kind: CheckKind; value: string };
 export type OfficialSources = {
   /** Owner settings: public manager contact, WhatsApp, phone, email, channel. */
   telegram?: string;
+  trustedManagers?: TrustedContact[];
   whatsapp?: string;
   phone?: string;
   email?: string;
@@ -62,7 +68,8 @@ const digitsOnly = (s: string) => s.replace(/\D/g, "");
 
 /** Recognise what the guest pasted: a Telegram account, phone, email, site or payment detail. */
 export function parseCheckInput(raw: string): ParsedCheck | null {
-  const s = raw.trim().slice(0, CHECK_MAX);
+  const s = raw.trim();
+  if (s.length > CHECK_MAX) return null;
   if (!s) return null;
   if (EMAIL_RE.test(s) && !/^https?:/i.test(s)) return { kind: "email", value: s.toLowerCase() };
   if (/^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\//i.test(s)) {
@@ -127,6 +134,9 @@ export function checkOfficial(raw: string, src: OfficialSources): CheckResult {
   if (!input) return { status: "invalid" };
   const yes = (role: OfficialRole): CheckResult => ({ status: "official", role });
 
+  if (src.trustedManagers?.some((c) => c.kind === input.kind && c.value === input.value))
+    return yes("manager");
+
   if (input.kind === "telegram") {
     if (input.value === tgOf(src.telegram)) return yes("manager");
     if (src.bot && input.value === src.bot.replace(/^@/, "").toLowerCase()) return yes("bot");
@@ -164,7 +174,14 @@ export async function loadOfficialSources(): Promise<OfficialSources> {
     ? await getSettings().catch(() => ({}) as Record<string, string>)
     : {};
   const env = process.env;
+  let trustedManagers: TrustedContact[] = [];
+  try {
+    trustedManagers = parseTrustedManagers(settings[TRUSTED_MANAGERS_KEY] ?? "");
+  } catch {
+    // Malformed settings cannot grant trust to a partially parsed contact.
+  }
   return {
+    trustedManagers,
     telegram: settings.telegram || CONTACTS.telegram,
     whatsapp: settings.whatsapp || CONTACTS.whatsapp,
     phone: settings.phone || CONTACTS.phone,

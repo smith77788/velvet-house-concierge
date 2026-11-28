@@ -1,5 +1,6 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { autopostTimesError } from "@/lib/autopost-cadence";
+import { normalizeTrustedManagers, TRUSTED_MANAGERS_KEY } from "@/lib/trusted-managers";
 import { cancelIntakePrompt, renderProfileCard, startProfileEdit } from "./intake";
 import {
   dbAvailable,
@@ -84,7 +85,10 @@ const PAGE = 8;
 const UUID = "[0-9a-f-]{36}";
 
 const SETTING_GROUPS = {
-  c: { title: "Контакты", note: "Видны клиентам на странице «Контакты» сайта и приложения." },
+  c: {
+    title: "Контакты",
+    note: "Основные контакты видны клиентам. Дополнительные доверенные контакты используются для проверки подлинности.",
+  },
   b: { title: "Бренд", note: "Название и слоган в шапке, подвале и текстах сайта." },
   o: {
     title: "Каналы",
@@ -116,6 +120,11 @@ const SETTING_GROUPS = {
 type SettingGroup = keyof typeof SETTING_GROUPS;
 
 const SETTING_KEYS: Record<string, { label: string; hint: string; group: SettingGroup }> = {
+  [TRUSTED_MANAGERS_KEY]: {
+    label: "Доверенные контакты менеджеров",
+    hint: "весь список контактов, по одному на строке: @username, ссылка t.me, телефон с кодом страны или email. До 50 контактов. Новый список заменит прежний; удалённые контакты перестанут проходить проверку, если не указаны в основных контактах агентства",
+    group: "c",
+  },
   telegram: {
     label: "Telegram",
     hint: "логин менеджера, например @trumpcurves_manager",
@@ -758,7 +767,17 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       return next();
     }
     const raw = ctx.message.text.trim();
-    const value = raw === "-" || raw === "—" ? "" : raw;
+    let value = raw === "-" || raw === "—" ? "" : raw;
+    if (pending.settingKey === TRUSTED_MANAGERS_KEY) {
+      if (!isOwnerView(opts, ctx))
+        return ctx.reply("Доверенные контакты может менять только владелец.");
+      try {
+        value = normalizeTrustedManagers(value);
+      } catch (e) {
+        awaiting.set(from, pending);
+        return ctx.reply((e as Error).message);
+      }
+    }
     if (pending.settingKey === "audience_alert_channel" && value && !channelChatId(value)) {
       awaiting.set(from, pending);
       await ctx.reply("Укажите @username или ID канала -100…; «-» — отключить уведомления.");
@@ -1029,6 +1048,11 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       }
       if ((m = action.match(/^se:(\w+)$/)) && SETTING_KEYS[m[1]]) {
         const key = m[1];
+        if (key === TRUSTED_MANAGERS_KEY && !isOwnerView(opts, ctx))
+          return ctx.answerCallbackQuery({
+            text: "Доверенные контакты может менять только владелец.",
+            show_alert: true,
+          });
         const def = SETTING_KEYS[key];
         await ctx.answerCallbackQuery();
         return prompt(ctx, {

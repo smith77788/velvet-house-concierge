@@ -1,4 +1,5 @@
 import { BatchFailure, inBatches } from "@/lib/batches";
+import { TRUSTED_MANAGERS_KEY, TRUSTED_MANAGERS_MAX } from "@/lib/trusted-managers";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminLinksProvider, ProfileName } from "@/components/admin/admin-links";
 import { crmReplyContext, crmSendMessage, crmTemplates } from "@/lib/crm.server";
@@ -3878,6 +3879,7 @@ function settingLabel(key: string, fields: { key: string; label: string }[]): st
   if (key === "source_channel") return "Канал-источник";
   if (key === "info_channel") return "Информационный канал";
   if (key === "audience_alert_channel") return "Канал уведомлений о новых участниках";
+  if (key === TRUSTED_MANAGERS_KEY) return "Доверенные контакты менеджеров";
   const pay: Record<string, string> = {
     rub: "Реквизиты RUB",
     usdt: "Кошелёк USDT",
@@ -3909,6 +3911,7 @@ function SettingsAdmin() {
     queryFn: () => adminListSettingAudit({ data: { initData: initData() } }),
   });
   const values = form ?? {
+    [TRUSTED_MANAGERS_KEY]: data?.[TRUSTED_MANAGERS_KEY] ?? "",
     telegram: data?.telegram ?? "",
     whatsapp: data?.whatsapp ?? "",
     email: data?.email ?? "",
@@ -4057,6 +4060,9 @@ function SettingsAdmin() {
     </div>
   );
   const dirty = form !== null;
+  const trustedRows = (values[TRUSTED_MANAGERS_KEY] ?? "").split("\n");
+  const updateTrustedRows = (rows: string[]) =>
+    updateForm({ ...values, [TRUSTED_MANAGERS_KEY]: rows.join("\n") });
 
   return (
     <div className="space-y-4">
@@ -4077,6 +4083,49 @@ function SettingsAdmin() {
         hint="Куда клиент пишет и звонит. Каждое поле — отдельная кнопка на сайте и в боте; пустое поле просто прячет свою кнопку, ничего не ломая."
       >
         <div className="grid sm:grid-cols-2 gap-3">{fields.slice(0, 5).map(fieldInput)}</div>
+        <div className="mt-5 space-y-3">
+          <h3 className="font-serif text-xl text-ink">Доверенные контакты менеджеров</h3>
+          <p className="text-xs leading-relaxed text-ivory/60">
+            Добавьте рабочие контакты всех менеджеров. Они будут проходить проверку подлинности на
+            сайте и в боте. У одного менеджера может быть несколько контактов: Telegram, телефон (в
+            том числе WhatsApp) и email. Список изменяет только владелец.
+          </p>
+          {trustedRows.map((contact, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <input
+                className={inp}
+                aria-label={`Доверенный контакт ${index + 1}`}
+                placeholder="@username, +7… или email"
+                maxLength={200}
+                value={contact}
+                onChange={(e) =>
+                  updateTrustedRows(trustedRows.map((v, i) => (i === index ? e.target.value : v)))
+                }
+              />
+              <button
+                type="button"
+                className="shrink-0 rounded-xl p-3 text-ivory/60 hover:text-red-400"
+                aria-label={`Удалить доверенный контакт ${index + 1}`}
+                onClick={() => updateTrustedRows(trustedRows.filter((_, i) => i !== index))}
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="text-sm text-gold disabled:opacity-40"
+            disabled={trustedRows.length >= TRUSTED_MANAGERS_MAX}
+            onClick={() => updateTrustedRows([...trustedRows, ""])}
+          >
+            + Добавить контакт
+          </button>
+          <p className="text-[11px] leading-relaxed text-ivory/50">
+            После сохранения удалённый контакт перестанет проходить проверку, если он также не
+            указан среди основных контактов агентства выше. Основной Telegram остаётся контактом для
+            кнопки связи с консьержем.
+          </p>
+        </div>
       </SettingsPart>
       <SettingsPart
         id="set-brand"

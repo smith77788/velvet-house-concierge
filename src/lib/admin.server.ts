@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { autopostTimesError } from "./autopost-cadence";
+import { normalizeTrustedManagers, TRUSTED_MANAGERS_KEY } from "./trusted-managers";
 import { channelChatId } from "@/server/channel";
 import {
   dropAutoTexts,
@@ -595,7 +596,21 @@ const settingValues = z
   .record(z.string().max(128), z.string().max(16_384))
   .refine((values) => Object.keys(values).length <= 400, "Слишком много настроек");
 
-export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
+export const adminSettingsInputSchema = adminAuthInput
+  .extend({ values: settingValues })
+  .superRefine((data, ctx) => {
+    const raw = data.values[TRUSTED_MANAGERS_KEY];
+    if (raw === undefined) return;
+    try {
+      normalizeTrustedManagers(raw);
+    } catch (e) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["values", TRUSTED_MANAGERS_KEY],
+        message: (e as Error).message,
+      });
+    }
+  });
 
 // Payment details of every manual method (bank card, each wallet) stay masked.
 const SENSITIVE_SETTING_KEYS = new Set<string>(
@@ -700,6 +715,12 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     // The settings form sends every field, so unchanged details pass through.
     const owner = isOwnerId(user.id);
     const current = owner ? {} : await getSettings();
+    const trusted = data.values[TRUSTED_MANAGERS_KEY];
+    if (trusted !== undefined) {
+      if (!owner && trusted !== (current[TRUSTED_MANAGERS_KEY] ?? ""))
+        throw new Error("Доверенные контакты может менять только владелец");
+      data.values[TRUSTED_MANAGERS_KEY] = normalizeTrustedManagers(trusted);
+    }
     for (const [k, v] of Object.entries(data.values)) {
       if (SENSITIVE_SETTING_KEYS.has(k) && !owner) {
         if ((current[k] ?? "").trim() === v.trim()) continue;
@@ -708,6 +729,7 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     }
     for (const [k, v] of Object.entries(data.values)) {
       if (SENSITIVE_SETTING_KEYS.has(k) && !owner) continue;
+      if (k === TRUSTED_MANAGERS_KEY && !owner) continue;
       if (
         ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
         (isContentSettingKey(k) && texts)
@@ -1146,6 +1168,7 @@ export const adminExportLeads = createServerFn({ method: "POST" })
 
 // All owner-editable settings keys (contacts + moderation/source controls).
 export const SETTING_KEYS = [
+  TRUSTED_MANAGERS_KEY,
   "telegram",
   "whatsapp",
   "email",

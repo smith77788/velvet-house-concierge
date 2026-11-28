@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkOfficial, parseCheckInput, paymentTokens, siteHost } from "./official";
+import { parseTrustedManagers } from "@/lib/trusted-managers";
 
 const src = {
   telegram: "https://t.me/TrumpCurves_Concierge",
@@ -40,6 +41,22 @@ describe("parseCheckInput", () => {
 });
 
 describe("checkOfficial", () => {
+  it("confirms every approved manager and revokes removed contacts", () => {
+    const list = "@manager_one\n@manager_two\n+971 50 222 3333\nTeam@Example.com";
+    const sources = { ...src, trustedManagers: parseTrustedManagers(list) };
+    for (const input of [
+      "https://t.me/Manager_One",
+      "@MANAGER_TWO",
+      "+971 (50) 222-3333",
+      "TEAM@example.com",
+    ])
+      expect(checkOfficial(input, sources)).toEqual({ status: "official", role: "manager" });
+    expect(checkOfficial("@manager_tw0", sources).status).toBe("unknown");
+    const removed = { ...src, trustedManagers: parseTrustedManagers("@manager_one") };
+    expect(checkOfficial("@manager_two", removed).status).toBe("unknown");
+    expect(checkOfficial("@trumpcurves_concierge", removed).status).toBe("official");
+    expect(checkOfficial("@manager_two", src).status).toBe("unknown");
+  });
   it("confirms the agency's own accounts, site and payment details", () => {
     expect(checkOfficial("@trumpcurves_concierge", src)).toEqual({
       status: "official",

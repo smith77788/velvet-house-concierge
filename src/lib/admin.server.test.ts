@@ -12,6 +12,16 @@ import {
 const id = "00000000-0000-4000-8000-000000000001";
 
 describe("admin input boundaries", () => {
+  it("validates the trusted contact list for save and preview", () => {
+    const parse = (value: string) =>
+      adminSettingsInputSchema.safeParse({
+        initData: "",
+        values: { trusted_manager_contacts: value },
+      });
+    expect(parse("@manager_one\n@manager_two\n+79991234567").success).toBe(true);
+    expect(parse("@manager_one\nhttps://evil.com/manager_two").success).toBe(false);
+    expect(parse("").success).toBe(true);
+  });
   it("caps Telegram initData before it reaches an admin handler", () => {
     expect(
       adminAuthInput.safeParse({ initData: "x".repeat(ADMIN_INIT_DATA_MAX_LENGTH) }).success,

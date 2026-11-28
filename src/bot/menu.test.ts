@@ -7,6 +7,7 @@ const store = vi.hoisted(() => ({
   profiles: [] as any[],
   leads: [] as any[],
   settings: {} as Record<string, string>,
+  owner: true,
   photosDeleted: [] as string[],
 }));
 
@@ -76,6 +77,7 @@ bot.api.config.use(async (_prev, method, payload) => {
 registerStaleAdminButton(bot, (id) => id === 5);
 registerAdminMenu(bot, {
   isAdmin: (id) => id === 5,
+  isOwner: () => store.owner,
   webAppUrl: "https://app.example",
   statusText: async () => "<b>Состояние бота</b>",
 });
@@ -146,9 +148,36 @@ beforeEach(() => {
     },
   ];
   store.settings = {};
+  store.owner = true;
 });
 
 describe("admin menu", () => {
+  test("saves several trusted managers, rejects a typo without losing the list and removes contacts", async () => {
+    await press("m:se:trusted_manager_contacts");
+    await say("@Manager_One\nhttps://t.me/manager_two\n+7 999 123-45-67");
+    expect(store.settings.trusted_manager_contacts).toBe(
+      "@manager_one\n@manager_two\n+79991234567",
+    );
+    await press("m:se:trusted_manager_contacts");
+    await say("@manager_one\nhttps://evil.com/manager_two");
+    expect(last("sendMessage").payload.text).toContain("Контакт 2");
+    expect(store.settings.trusted_manager_contacts).toContain("@manager_two");
+    await say("@manager_one");
+    expect(store.settings.trusted_manager_contacts).toBe("@manager_one");
+    await press("m:se:trusted_manager_contacts");
+    await say("-");
+    expect(store.settings.trusted_manager_contacts).toBe("");
+  });
+
+  test("rechecks owner permission when an already-open trusted list is submitted", async () => {
+    store.settings.trusted_manager_contacts = "@original_manager";
+    await press("m:se:trusted_manager_contacts");
+    store.owner = false;
+    await say("@another_manager");
+    expect(last("sendMessage").payload.text).toContain("только владелец");
+    expect(store.settings.trusted_manager_contacts).toBe("@original_manager");
+  });
+
   test("configures a separate audience channel without changing the public channel", async () => {
     store.settings.info_channel = "@public_channel";
     await press("m:se:audience_alert_channel");
