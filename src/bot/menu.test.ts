@@ -149,6 +149,17 @@ beforeEach(() => {
 });
 
 describe("admin menu", () => {
+  test("configures a separate audience channel without changing the public channel", async () => {
+    store.settings.info_channel = "@public_channel";
+    await press("m:se:audience_alert_channel");
+    await say("not a channel");
+    expect(last("sendMessage").payload.text).toContain("@username");
+    expect(store.settings.audience_alert_channel).toBeUndefined();
+    await say("-10012345678");
+    expect(store.settings.audience_alert_channel).toBe("-10012345678");
+    expect(store.settings.info_channel).toBe("@public_channel");
+  });
+
   test("rejects adjacent autopilot slots and lets the owner correct the same prompt", async () => {
     store.settings.ai_staff_post_times = "13:00, 19:00";
     await press("m:se:ai_staff_post_times");

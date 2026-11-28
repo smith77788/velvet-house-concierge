@@ -126,3 +126,45 @@ export async function recentAiActions(limit = 15): Promise<AiActionView[]> {
     return [];
   }
 }
+
+export type FailureKind =
+  "auth" | "quota" | "model" | "timeout" | "format" | "refused" | "network" | "other";
+export type FailureCounts = Partial<Record<FailureKind, number>>;
+
+/** Classify the bounded technical messages we record, never repeat raw errors to the chat. */
+export function summarizeFailures(rows: { error: string | null; n: number }[]): FailureCounts {
+  const result: FailureCounts = {};
+  for (const { error, n } of rows) {
+    const text = error ?? "";
+    const kind: FailureKind = /401|403|ключ.*не принят/i.test(text)
+      ? "auth"
+      : /429|quota|лимит/i.test(text)
+        ? "quota"
+        : /не ответила за|timeout|aborterror/i.test(text)
+          ? "timeout"
+          : /404|модель.*недоступна|^модель:/i.test(text)
+            ? "model"
+            : /JSON|пустой ответ/i.test(text)
+              ? "format"
+              : /отказ модели/i.test(text)
+                ? "refused"
+                : /HTTP 5\d\d|сеть|network|TypeError/i.test(text)
+                  ? "network"
+                  : "other";
+    result[kind] = (result[kind] ?? 0) + Number(n);
+  }
+  return result;
+}
+
+export async function recentFailureCounts(): Promise<FailureCounts> {
+  if (!dbAvailable()) return {};
+  try {
+    await ensureJournal();
+    const rows = await sql()<{ error: string | null; n: number }[]>`
+      SELECT error, COUNT(*)::int AS n FROM ai_actions
+      WHERE NOT ok AND at > now() - interval '24 hours' GROUP BY error`;
+    return summarizeFailures(rows);
+  } catch {
+    return {};
+  }
+}

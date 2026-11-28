@@ -393,7 +393,7 @@ export type AiPostResult =
       model: string;
       headline: string;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; retryable?: boolean };
 
 export const AI_POST_KEY = "aipost";
 
@@ -423,7 +423,9 @@ export function failureText(a: Extract<AiAnswer, { ok: false }>): string {
     default:
       if (/не ответила|не успела/.test(a.detail ?? ""))
         return `Модель отвечала слишком долго. Попробуйте ещё раз через минуту — бот возьмёт следующую модель из списка.${more}`;
-      return `Бесплатные модели сейчас заняты (лимит в минуту), попробуйте через минуту.${more}`;
+      if (/429/.test(a.detail ?? ""))
+        return `Провайдер ограничил число запросов. Повторите после паузы.${more}`;
+      return `Модели временно недоступны или не вернули пригодный ответ. Повторите после паузы.${more}`;
   }
 }
 
@@ -474,7 +476,7 @@ export async function generateAiPost(input: {
       { task: "post", system: prompt.system, user: prompt.user, json: true, background: true },
       { settings },
     );
-    if (!a.ok) return { ok: false, message: failureText(a) };
+    if (!a.ok) return { ok: false, message: failureText(a), retryable: a.reason === "busy" };
     const caption = assembleCaption(a.json, signature, rubric.format);
     if (caption)
       return {

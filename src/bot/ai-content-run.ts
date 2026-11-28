@@ -11,6 +11,8 @@ import {
   closeDraft,
   getDraft,
   parseRecent,
+  preparationRetryReady,
+  recordPreparationFailure,
   pruneDrafts,
   pushRecent,
   saveDraft,
@@ -23,6 +25,7 @@ import { generateAiPost, nextRubric, rubricById } from "@/server/ai-staff/conten
 import { readAiStaffSettings } from "@/server/ai-staff/settings";
 import { aiPostPicture, postMarkup } from "./post-pictures";
 import { recordBotError } from "./status";
+import { transientRetryDelay } from "./scheduled-posts-run";
 
 // The AI employee's content autopilot. Every 5 minutes the leader checks
 // whether a publishing time is coming up; if so it writes the post, frames a
@@ -56,33 +59,41 @@ export async function prepareNextSlot(
   if (!admins.length) return "idle";
   const slot = slotToPrepare(now, settings.postTimes, mode);
   if (!slot) return "idle";
+  if (!(await preparationRetryReady(slot, now))) return "idle";
   // One post per slot per day, even across processes and restarts.
   if (!(await claimSetting(slotClaimKey(slot.time), slot.day))) return "idle";
 
+  const failed = async (message: string, retryable: boolean): Promise<"failed"> => {
+    const retryAt = await recordPreparationFailure(slot, retryable);
+    await notify(
+      api,
+      admins,
+      `⚠️ Автопилот: пост на ${slot.time} пока не подготовлен.\n\n${message}\n\n` +
+        (retryAt
+          ? `Повторю автоматически не раньше ${formatMoscow(retryAt)}. Всего не больше 3 попыток.`
+          : "Этот слот пропущен. Следующие посты — по расписанию; причину смотрите в «ИИ-сотрудник → Последние действия»."),
+    );
+    return "failed";
+  };
+
   const recent = parseRecent(raw[RECENT_KEY]);
   const rubric = nextRubric(recent.rubrics);
-  const res = await generateAiPost({
-    rubricId: rubric,
-    avoid: recent.headlines,
-    deps: { settings },
-  });
-  if (!res.ok) {
-    await notify(
-      api,
-      admins,
-      `⚠️ Автопилот не смог написать пост на ${slot.time}.\n\n${res.message}`,
-    );
-    return "failed";
+  let res: Awaited<ReturnType<typeof generateAiPost>>;
+  try {
+    res = await generateAiPost({ rubricId: rubric, avoid: recent.headlines, deps: { settings } });
+  } catch (e) {
+    recordBotError(e);
+    return failed("Не удалось завершить подготовку текста.", true);
   }
-  const jpg = await aiPostPicture(webAppUrl, res.base);
-  if (!jpg) {
-    await notify(
-      api,
-      admins,
-      `⚠️ Автопилот не смог подготовить картинку для поста на ${slot.time}.`,
-    );
-    return "failed";
+  if (!res.ok) return failed(res.message, !!res.retryable);
+  let jpg: Buffer | null;
+  try {
+    jpg = await aiPostPicture(webAppUrl, res.base);
+  } catch (e) {
+    recordBotError(e);
+    return failed("Не удалось подготовить картинку.", true);
   }
+  if (!jpg) return failed("Не удалось подготовить картинку.", true);
   await setSetting(RECENT_KEY, JSON.stringify(pushRecent(recent, rubric, res.headline)));
   const buttons = postMarkup(await username(api), res.post).inline_keyboard.map((row) =>
     row.map((b) => ({ text: b.text, url: (b as { url: string }).url })),
@@ -92,11 +103,20 @@ export async function prepareNextSlot(
   if (mode === "auto") {
     // Send the preview first: it gives the file_id the publisher reuses.
     const [first, ...rest] = admins;
-    const msg = await api.sendPhoto(first, new InputFile(jpg, "post.jpg"), {
-      caption: res.post.caption,
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: buttons },
-    });
+    let msg;
+    try {
+      msg = await api.sendPhoto(first, new InputFile(jpg, "post.jpg"), {
+        caption: res.post.caption,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: buttons },
+      });
+    } catch (e) {
+      recordBotError(e);
+      return failed(
+        "Не удалось отправить превью владельцу в Telegram.",
+        transientRetryDelay(e) !== null,
+      );
+    }
     const fileId = msg.photo.at(-1)!.file_id;
     const id = await schedulePost(first, {
       channel,

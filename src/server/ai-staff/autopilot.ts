@@ -53,6 +53,45 @@ export function slotToPrepare(now: Date, times: string[], mode: RoleMode): Slot 
 /** "13:00" → the settings key that marks the slot as taken for a day. */
 export const slotClaimKey = (time: string) => `ai_staff_slot_${time.replace(":", "")}`;
 
+/** Three total attempts, separated by 5 and 15 minutes, within the preparation window. */
+export const MAX_PREPARATION_ATTEMPTS = 3;
+
+export async function preparationRetryReady(slot: Slot, now = new Date()): Promise<boolean> {
+  await ensureDrafts();
+  const [r] = await sql()<{ retry_at: Date | null }[]>`
+    SELECT retry_at FROM ai_post_preparation WHERE slot_at = ${slot.at.toISOString()}`;
+  return !r || (r.retry_at !== null && new Date(r.retry_at).getTime() <= now.getTime());
+}
+
+/**
+ * Only known failures BEFORE queueing a post may release the legacy slot claim.
+ * Failure count and next attempt survive restarts. Terminal errors keep the
+ * claim, as do uncertain queue writes, so they cannot duplicate a publication.
+ */
+export async function recordPreparationFailure(
+  slot: Slot,
+  retryable: boolean,
+  now = new Date(),
+): Promise<Date | null> {
+  await ensureDrafts();
+  return sql().begin(async (tx) => {
+    const [r] = await tx<{ failures: number }[]>`
+      INSERT INTO ai_post_preparation (slot_at, failures) VALUES (${slot.at.toISOString()}, 1)
+      ON CONFLICT (slot_at) DO UPDATE SET failures = ai_post_preparation.failures + 1
+      RETURNING failures`;
+    const next = new Date(now.getTime() + (r.failures === 1 ? 5 : 15) * 60_000);
+    const retry =
+      retryable &&
+      r.failures < MAX_PREPARATION_ATTEMPTS &&
+      next.getTime() <= slot.at.getTime() - PREPARE_END_MS;
+    await tx`UPDATE ai_post_preparation SET retry_at = ${retry ? next.toISOString() : null}
+      WHERE slot_at = ${slot.at.toISOString()}`;
+    if (retry)
+      await tx`DELETE FROM settings WHERE key = ${slotClaimKey(slot.time)} AND value = ${slot.day}`;
+    return retry ? next : null;
+  });
+}
+
 // ── Recent rubrics and headlines, so the channel does not repeat itself ──
 
 export const RECENT_KEY = "ai_staff_recent";
@@ -105,6 +144,11 @@ function ensureDrafts(): Promise<void> {
         headline TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL DEFAULT 'pending'
       )`;
+    await sql()`CREATE TABLE IF NOT EXISTS ai_post_preparation (
+      slot_at TIMESTAMPTZ PRIMARY KEY,
+      failures INTEGER NOT NULL DEFAULT 0,
+      retry_at TIMESTAMPTZ
+    )`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -172,4 +216,5 @@ export async function pruneDrafts(days = 30): Promise<void> {
   if (!dbAvailable()) return;
   await ensureDrafts();
   await sql()`DELETE FROM ai_post_drafts WHERE created_at < now() - make_interval(days => ${days})`;
+  await sql()`DELETE FROM ai_post_preparation WHERE slot_at < now() - make_interval(days => ${days})`;
 }

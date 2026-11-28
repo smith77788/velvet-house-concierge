@@ -214,7 +214,8 @@ describe("AI reception prices and duty", () => {
     );
     expect(t).toContain("Заявок оформлено: <b>2</b>");
     expect(t).toContain("ждут оплаты: 1");
-    expect(t).toContain("проверьте ключи");
+    expect(t).toContain("Последние действия");
+    expect(t).not.toContain("Проверьте ключи");
   });
 });
 

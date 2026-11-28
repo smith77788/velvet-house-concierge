@@ -3877,6 +3877,7 @@ function settingLabel(key: string, fields: { key: string; label: string }[]): st
   if (perk) return `Привилегии: ${perk.name}`;
   if (key === "source_channel") return "Канал-источник";
   if (key === "info_channel") return "Информационный канал";
+  if (key === "audience_alert_channel") return "Канал уведомлений о новых участниках";
   const pay: Record<string, string> = {
     rub: "Реквизиты RUB",
     usdt: "Кошелёк USDT",
@@ -3918,6 +3919,7 @@ function SettingsAdmin() {
     brand_tagline_en: data?.brand_tagline_en ?? "",
     source_channel: data?.source_channel ?? "",
     info_channel: data?.info_channel ?? "",
+    audience_alert_channel: data?.audience_alert_channel ?? "",
     club_price_rub_all_forever: data?.club_price_rub_all_forever ?? "",
     club_price_rub_city_forever: data?.club_price_rub_city_forever ?? "",
     club_price_crypto_all_forever: data?.club_price_crypto_all_forever ?? "",
@@ -4193,7 +4195,7 @@ function SettingsAdmin() {
       <div id="set-channels" className="scroll-mt-32 pt-4 border-t border-gold/10">
         <p className="font-serif text-xl text-ink mb-1">Каналы Telegram</p>
         <p className="mb-3 text-[11px] leading-relaxed text-ivory/50">
-          Два разных канала и обе настройки необязательны — без них бот и сайт работают как обычно.
+          Источник анкет, публичная витрина и служебные уведомления настраиваются отдельно.
         </p>
         <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
           Канал-источник (необязательно)
@@ -4224,6 +4226,23 @@ function SettingsAdmin() {
           Витрина для публики: когда вы публикуете анкету, бот сам постит её анонс сюда. Бот должен
           быть администратором этого канала с правом публикации. Ссылка на канал показывается гостям
           на сайте.
+        </p>
+      </div>
+
+      <div>
+        <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
+          Канал уведомлений о новых участниках
+        </label>
+        <input
+          className={inp}
+          value={values.audience_alert_channel ?? ""}
+          placeholder="@service_channel или -100…"
+          onChange={(e) => updateForm({ ...values, audience_alert_channel: e.target.value })}
+        />
+        <p className="mt-1.5 text-[11px] leading-relaxed text-ivory/50">
+          Новые пользователи бота и новые подписчики каналов, где бот — администратор. Укажите
+          служебный канал и добавьте туда основного бота администратором с правом публикации. Пусто
+          — отключено. Личные уведомления менеджерам продолжают приходить.
         </p>
       </div>
 

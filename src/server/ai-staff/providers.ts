@@ -104,10 +104,12 @@ export function providerOrder(choice: ProviderChoice, defs: ProviderDef[]): Prov
 // ---------- quotas and cooldowns (per process; enough for one Railway service) ----------
 
 const cooldownUntil = new Map<string, number>();
+const cooldownCause = new Map<string, { kind: FailKind; error: string }>();
 const recent = new Map<ProviderId, number[]>();
 
 export function resetProviderState(): void {
   cooldownUntil.clear();
+  cooldownCause.clear();
   recent.clear();
   discovered.clear();
   slowUntil.clear();
@@ -477,7 +479,14 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
   const deadline = Date.now() + (req.background ? BG_WAIT_MS : 0);
 
   for (const p of order) {
-    if (coolingDown(p.id)) continue;
+    if (coolingDown(p.id)) {
+      const cause = cooldownCause.get(p.id);
+      if (cause) {
+        kinds.add(cause.kind);
+        lastError = `${p.label}: ${cause.error}`;
+      }
+      continue;
+    }
     let wait = slotWait(p);
     if (wait > 0) {
       if (!req.background || Date.now() + wait > deadline) continue;
@@ -531,7 +540,11 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
           return "next";
         }
         if (r.slow) slowUntil.set(modelKey, Date.now() + 5 * 60_000);
-        if (r.cool) coolDown(r.cool.scope === "model" ? modelKey : p.id, r.cool.ms);
+        if (r.cool) {
+          const key = r.cool.scope === "model" ? modelKey : p.id;
+          coolDown(key, r.cool.ms);
+          cooldownCause.set(key, { kind: r.kind ?? "down", error: r.error });
+        }
         if (r.cool?.scope === "provider") providerFailed = true;
       } else {
         lastError = `${p.label}: нет JSON в ответе`;

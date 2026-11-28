@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { autopostTimesError } from "./autopost-cadence";
+import { channelChatId } from "@/server/channel";
 import {
   dropAutoTexts,
   EDITABLE_TEXT_KEYS,
@@ -683,6 +684,9 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     const user = requirePerm(data.initData, "settings", "texts");
     const settings = hasPerm(user.id, "settings");
     const texts = hasPerm(user.id, "texts");
+    const audienceChannel = data.values.audience_alert_channel?.trim();
+    if (audienceChannel && audienceChannel !== "-" && !channelChatId(audienceChannel))
+      throw new Error("Канал уведомлений: укажите @username или ID -100…");
     const timesError = autopostTimesError(data.values.ai_staff_post_times);
     if (timesError) throw new Error(timesError);
     // A Stars price the bot can't use would silently fall back to the default
@@ -1149,6 +1153,7 @@ export const SETTING_KEYS = [
   "hours",
   "source_channel", // if set, bot accepts profile forwards only from this channel
   "info_channel", // public channel where newly published profiles are announced
+  "audience_alert_channel", // service channel for new bot users and channel subscribers
   // Manager-confirmed payment methods for the paid private catalogue.
   "club_payment_rub_details",
   "club_payment_crypto_details",

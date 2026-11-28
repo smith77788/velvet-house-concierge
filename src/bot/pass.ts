@@ -27,6 +27,7 @@ import {
 } from "@/server/pass-return";
 import { actorName, audit } from "@/server/crm";
 import { recordBotError } from "./status";
+import { notifyAudienceEvent } from "@/server/audience-alerts";
 
 // «Пропуск по списку» in the bot: join requests to the agency's resources,
 // people leaving them, «Не писать мне», the managers' decisions, and the owner
@@ -105,8 +106,16 @@ export function registerPass(bot: Bot): void {
       if (now.status === "left")
         await noteExit(ctx.api, u.chat, now.user).catch((e) => recordBotError(e));
     }
-    if (!wasIn && isIn)
+    if (!wasIn && isIn) {
       await noteJoin(u.chat.id, now.user.id, u.invite_link?.invite_link).catch(() => {});
+      if (u.chat.type === "channel")
+        await notifyAudienceEvent({
+          kind: "join",
+          user: now.user,
+          channel: u.chat,
+          date: u.date,
+        }).catch(recordBotError);
+    }
   });
 
   // Anchor: Start from the welcome subscribes to new profiles of that city.

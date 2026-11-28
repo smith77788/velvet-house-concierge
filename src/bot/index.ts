@@ -124,6 +124,7 @@ import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError, recordConflict } from "./status";
 import { trackTelegram, audit, findClientIdByTg } from "@/server/crm";
 import { newUserContext, registerNewUserActions } from "./new-user";
+import { notifyAudienceEvent } from "@/server/audience-alerts";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
@@ -694,6 +695,11 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
         if (firstStartForLink) {
           void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
             if (newBotUser) {
+              void notifyAudienceEvent({
+                kind: "bot",
+                user: from,
+                botUsername: ctx.me.username,
+              }).catch(recordBotError);
               void announceNewBotUser(from, param);
               void offerUsernameMatch(from);
             }
@@ -707,6 +713,11 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
         // user alert and a later /start cannot create a duplicate alert.
         void trackTelegram(from, "bot_message").then((newBotUser) => {
           if (newBotUser) {
+            void notifyAudienceEvent({
+              kind: "bot",
+              user: from,
+              botUsername: ctx.me.username,
+            }).catch(recordBotError);
             void announceNewBotUser(from, null);
             void offerUsernameMatch(from);
           }

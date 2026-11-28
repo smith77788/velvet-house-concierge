@@ -268,6 +268,12 @@ describe("retired model names", () => {
       ok: false,
       reason: "auth",
     });
+    // A second request during cooldown must not relabel a bad key as temporary load.
+    expect(await aiStaffAsk({ task: "t", system: "s", user: "u" }, deps())).toMatchObject({
+      ok: false,
+      reason: "auth",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
     resetProviderState();
     vi.stubGlobal(
       "fetch",

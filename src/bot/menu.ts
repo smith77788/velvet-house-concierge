@@ -142,6 +142,11 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
   },
+  audience_alert_channel: {
+    label: "Канал уведомлений о новых участниках",
+    hint: "@username или ID служебного канала -100…; сюда приходят новые пользователи бота и подписчики каналов, где бот — администратор. Добавьте основного бота админом с правом публикации; «-» — отключить",
+    group: "o",
+  },
   ai_staff_name: {
     label: "Имя",
     hint: "как ИИ-сотрудник себя называет, например «Ева»",
@@ -338,7 +343,7 @@ export function ownerSettingsScreen(webAppUrl = ""): Screen {
     .text("🏷 Бренд", "m:st:b")
     .row()
     .text("📝 Тексты сайта", "m:tx")
-    .text("📢 Канал анкет", "m:st:o")
+    .text("📢 Каналы и уведомления", "m:st:o")
     .row()
     .text("📣 Посты для канала", "cp:list")
     .text("🤖 ИИ-сотрудник", "as:menu")
@@ -754,6 +759,11 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     }
     const raw = ctx.message.text.trim();
     const value = raw === "-" || raw === "—" ? "" : raw;
+    if (pending.settingKey === "audience_alert_channel" && value && !channelChatId(value)) {
+      awaiting.set(from, pending);
+      await ctx.reply("Укажите @username или ID канала -100…; «-» — отключить уведомления.");
+      return;
+    }
     if (pending.settingKey === "ai_staff_post_times") {
       const error = autopostTimesError(value);
       if (error) {
