@@ -16,6 +16,7 @@ import {
   pruneDrafts,
   pushRecent,
   saveDraft,
+  scheduleApprovedDraft,
   slotClaimKey,
   slotToPrepare,
   updateDraftCaption,
@@ -102,22 +103,29 @@ export async function prepareNextSlot(
 
   if (mode === "auto") {
     // Send the preview first: it gives the file_id the publisher reuses.
-    const [first, ...rest] = admins;
-    let msg;
-    try {
-      msg = await api.sendPhoto(first, new InputFile(jpg, "post.jpg"), {
-        caption: res.post.caption,
-        parse_mode: "HTML",
-        reply_markup: { inline_keyboard: buttons },
-      });
-    } catch (e) {
-      recordBotError(e);
-      return failed(
-        "Не удалось отправить превью владельцу в Telegram.",
-        transientRetryDelay(e) !== null,
-      );
+    let first: number | undefined;
+    let fileId = "";
+    let retryable = false;
+    const attempted = new Set<number>();
+    for (const admin of admins) {
+      attempted.add(admin);
+      try {
+        const msg = await api.sendPhoto(admin, new InputFile(jpg, "post.jpg"), {
+          caption: res.post.caption,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: buttons },
+        });
+        fileId = msg.photo.at(-1)?.file_id ?? "";
+        if (!fileId) throw new Error("Telegram returned no photo file_id");
+        first = admin;
+        break;
+      } catch (e) {
+        recordBotError(e);
+        retryable ||= transientRetryDelay(e) !== null;
+      }
     }
-    const fileId = msg.photo.at(-1)!.file_id;
+    if (first === undefined)
+      return failed("Не удалось доставить превью ни одному администратору в Telegram.", retryable);
     const id = await schedulePost(first, {
       channel,
       photoFileId: fileId,
@@ -131,7 +139,7 @@ export async function prepareNextSlot(
       `Если не нравится — отмените.`;
     const kb = new InlineKeyboard().text("✖️ Не публиковать", `ap:x:${id}`);
     await api.sendMessage(first, note, { reply_markup: kb }).catch(() => {});
-    for (const a of rest) {
+    for (const a of admins.filter((admin) => !attempted.has(admin))) {
       await api
         .sendPhoto(a, fileId, { caption: res.post.caption, parse_mode: "HTML" })
         .then(() => api.sendMessage(a, note))
@@ -201,24 +209,31 @@ export function registerAiContent(bot: Bot): void {
   bot.callbackQuery(/^ap:ok:(\d{1,12})$/, async (ctx) => {
     if (!may(ctx.from?.id)) return void (await ctx.answerCallbackQuery());
     const d = await getDraft(Number(ctx.match[1]));
-    if (!d || !(await closeDraft(d.id, "scheduled")))
+    if (!d || d.status !== "pending")
       return void (await ctx.answerCallbackQuery({ text: "Черновик уже обработан." }));
     const raw = await getSettings();
     const channel = raw.info_channel?.trim() ?? "";
     if (!channelChatId(channel))
       return void (await ctx.answerCallbackQuery({ text: "Канал не задан.", show_alert: true }));
-    const at = d.slotAt.getTime() > Date.now() + 60_000 ? d.slotAt : new Date(Date.now() + 60_000);
-    await schedulePost(ctx.from.id, {
-      channel,
-      photoFileId: d.photoFileId,
-      caption: d.caption,
-      buttons: d.buttons,
-      label: `ИИ · ${rubricById(d.rubric)?.label ?? d.rubric}`,
-      publishAt: at,
-    });
+    let queued;
+    try {
+      queued = await scheduleApprovedDraft(
+        d.id,
+        ctx.from.id,
+        channel,
+        `ИИ · ${rubricById(d.rubric)?.label ?? d.rubric}`,
+      );
+    } catch (e) {
+      recordBotError(e);
+      return void (await ctx.answerCallbackQuery({
+        text: "Не удалось подтвердить постановку в очередь. Нажмите ещё раз: повторный пост не создастся.",
+        show_alert: true,
+      }));
+    }
+    if (!queued) return void (await ctx.answerCallbackQuery({ text: "Черновик уже обработан." }));
     await ctx.answerCallbackQuery({ text: "Готово" });
     await ctx
-      .editMessageText(`✅ Пост выйдет ${formatMoscow(at)}. Отложенные: /scheduled`)
+      .editMessageText(`✅ Пост выйдет ${formatMoscow(queued.publishAt)}. Отложенные: /scheduled`)
       .catch(() => {});
   });
 

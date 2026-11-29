@@ -1,5 +1,7 @@
 import { dbAvailable, ensureSchema, sql } from "../db";
 import type { RoleMode } from "./settings";
+import { channelChatId } from "../channel";
+import { ensureScheduledPostsSchema } from "../scheduled-posts";
 
 // The content autopilot: before each publishing time of the day the AI employee
 // writes a post, picks a picture and either schedules it (mode «auto», the
@@ -210,6 +212,33 @@ export async function closeDraft(id: number, status: "scheduled" | "skipped"): P
     UPDATE ai_post_drafts SET status = ${status}
     WHERE id = ${id} AND status = 'pending' RETURNING id`;
   return done.length > 0;
+}
+
+/** Approve and enqueue together: failed inserts leave the draft pending. */
+export async function scheduleApprovedDraft(
+  id: number,
+  adminId: number,
+  channel: string,
+  label: string,
+): Promise<{ id: number; publishAt: Date } | null> {
+  const destination = channelChatId(channel);
+  if (!destination) throw new Error("Канал не задан.");
+  await ensureDrafts();
+  await ensureScheduledPostsSchema();
+  // A single statement is atomic and locks the pending draft. Competing taps
+  // (including taps from another admin) cannot create another queued post.
+  const [row] = await sql()<{ id: string; publish_at: Date }[]>`
+    WITH approved AS (
+      UPDATE ai_post_drafts SET status = 'scheduled'
+      WHERE id = ${id} AND status = 'pending'
+      RETURNING *
+    )
+    INSERT INTO scheduled_posts
+      (admin_tg_id, channel, photo_file_id, caption, buttons, label, publish_at)
+    SELECT ${adminId}, ${destination.toLowerCase()}, photo_file_id, caption, buttons,
+      ${label.slice(0, 80)}, GREATEST(slot_at, now() + interval '1 minute')
+    FROM approved RETURNING id, publish_at`;
+  return row ? { id: Number(row.id), publishAt: new Date(row.publish_at) } : null;
 }
 
 export async function pruneDrafts(days = 30): Promise<void> {

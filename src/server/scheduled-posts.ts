@@ -27,7 +27,7 @@ export type ScheduledPost = {
 };
 
 let _ready: Promise<void> | null = null;
-function ensureScheduledPostsSchema(): Promise<void> {
+export function ensureScheduledPostsSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     const s = sql();
