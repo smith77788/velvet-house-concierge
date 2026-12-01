@@ -1,7 +1,8 @@
 import { GrammyError, InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { isBannedId, isOwnerId } from "@/server/telegram-auth";
-import { broadcastAudience, markBotBlocked } from "@/server/broadcast";
+import { broadcastAudience, markBotBlocked, optOutBroadcasts } from "@/server/broadcast";
+import { OPT_OUT } from "./broadcast-worker";
 import { keepMessage } from "./screen";
 import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
@@ -30,7 +31,8 @@ const START_TEXT =
   "<b>📢 Рассылка всем пользователям</b>\n\n" +
   "Пришлите сюда одно сообщение — текст, фото или видео с подписью — так, как оно должно " +
   "уйти людям. Я покажу превью и спрошу подтверждение перед отправкой.\n\n" +
-  "Уйдёт только тем, кто не отключил уведомления; «тихий режим» у получателя сохранится. " +
+  "Уйдёт всем, кто открывал бота и не отписался от рассылок; под сообщением будет кнопка " +
+  "«Не присылать рассылки». «Тихий режим» у получателя сохранится. " +
   "Отмена — кнопкой ниже.";
 
 /** Run the send loop detached, so a long broadcast never blocks other updates. */
@@ -60,7 +62,9 @@ async function runBroadcast(
   try {
     for (const id of audience) {
       try {
-        await api.copyMessage(id, draft.chatId, draft.messageId);
+        await api.copyMessage(id, draft.chatId, draft.messageId, {
+          reply_markup: new InlineKeyboard().text("🔕 Не присылать рассылки", OPT_OUT),
+        });
         ok++;
       } catch (e) {
         const blockedUser =
@@ -93,6 +97,17 @@ async function runBroadcast(
 }
 
 export function registerBroadcast(bot: Bot): void {
+  // «Не присылать рассылки» under any broadcast: the person leaves the
+  // audience for good; answers to their own requests still arrive.
+  bot.callbackQuery(OPT_OUT, async (ctx) => {
+    await optOutBroadcasts(ctx.from.id).catch((e) => recordBotError(e));
+    await ctx.answerCallbackQuery({
+      text: "Больше не пришлём рассылки. Ответы по вашим заявкам будут приходить как обычно.",
+      show_alert: true,
+    });
+    await ctx.editMessageReplyMarkup().catch(() => {});
+  });
+
   const ask = async (ctx: Context) => {
     if (!ctx.from || !isOwnerId(ctx.from.id)) return;
     if (!dbAvailable())
@@ -144,7 +159,7 @@ export function registerBroadcast(bot: Bot): void {
     const n = (await broadcastAudience().catch(() => [])).filter((id) => !isBannedId(id)).length;
     if (!n)
       return void (await ctx.reply(
-        "Пока некому отправлять: нет пользователей с включёнными уведомлениями.",
+        "Пока некому отправлять: нет пользователей, которые могут получить рассылку.",
         keepMessage(),
       ));
     await ctx.reply(

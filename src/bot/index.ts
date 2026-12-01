@@ -15,6 +15,8 @@ import {
 } from "grammy";
 import { runChatsConcurrently, type UpdateScheduler } from "./concurrency";
 import { floodRetry } from "./flood-retry";
+import { deliveryStatus, isBotBlockedError } from "./delivery-status";
+import { startBroadcastWorker } from "./broadcast-worker";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
 import {
@@ -601,6 +603,17 @@ export function startBot(): void {
   bot = new Bot(token);
   // Innermost transformer: a 429 is waited out before any other layer sees it.
   bot.api.config.use(floodRetry());
+  // Every send to a person updates their «active / blocked the bot» status.
+  bot.api.config.use(
+    deliveryStatus({
+      onBlocked: (id) => import("@/server/broadcast").then((m) => m.markBotBlocked(id)),
+      onActive: (id) => import("@/server/broadcast").then((m) => m.markBotActive(id)),
+      loadBlocked: () =>
+        dbAvailable()
+          ? import("@/server/broadcast").then((m) => m.blockedTgIds())
+          : Promise.resolve([]),
+    }),
+  );
   liveBot.__velvetHouseBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
@@ -1218,6 +1231,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     startWinback(bot.api, WEBAPP_URL);
     startWarmSignals(bot.api, WEBAPP_URL);
     startWelcomeSeries(bot.api, WEBAPP_URL);
+    startBroadcastWorker(bot.api, WEBAPP_URL);
     startVanishSweep(bot.api);
     startModelAgent(bot.api);
     startModelWeekly(bot.api, WEBAPP_URL);
@@ -1347,6 +1361,13 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
 
   const onBotError = (err: BotError) => {
     const e = err.error;
+    // The person stopped the bot: nothing failed on our side. The status is
+    // already marked by deliveryStatus; no apology (it can't be delivered) and
+    // no «last error» on /status, where it used to look like a crash.
+    if (isBotBlockedError(e)) {
+      console.info(`[bot] user ${err.ctx.chat?.id ?? "?"} has blocked the bot — skipped`);
+      return;
+    }
     recordBotError(e);
     // A handler that failed: stop a button's spinner, answer a pending payment
     // check, and tell the person it didn't work instead of leaving silence.

@@ -9,6 +9,7 @@ vi.mock("@/server/db", async (orig) => ({ ...(await orig<any>()), dbAvailable: (
 vi.mock("@/server/broadcast", () => ({
   broadcastAudience: async () => [101, 102, 103],
   markBotBlocked: async () => {},
+  optOutBroadcasts: async () => {},
 }));
 
 process.env.ADMIN_IDS = "5"; // id 5 is the owner

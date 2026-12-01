@@ -123,6 +123,15 @@ export async function takeDueWelcome(limit = 50): Promise<WelcomeDue[]> {
   return due;
 }
 
+/** A claimed step that could not be delivered goes back, to be tried on the next sweep. */
+export async function releaseWelcomeStep(userId: number, step: WelcomeStep): Promise<void> {
+  await sql()`
+    UPDATE welcome_series SET step = ${step - 1},
+      last_sent_at = CASE WHEN ${step} = 1 THEN NULL
+        ELSE now() - make_interval(hours => ${MIN_GAP_HOURS}) END
+    WHERE tg_user_id = ${userId} AND step = ${step}`;
+}
+
 /** "Не присылать": no more welcome messages to this person. */
 export async function stopWelcome(userId: number): Promise<void> {
   await ensureWelcomeSchema();
