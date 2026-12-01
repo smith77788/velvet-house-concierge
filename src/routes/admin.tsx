@@ -157,6 +157,9 @@ const PassReturnPanel = lazy(() =>
 const BaseReturnPanel = lazy(() =>
   import("@/components/admin/BaseReturnPanel").then((m) => ({ default: m.BaseReturnPanel })),
 );
+const BroadcastPanel = lazy(() =>
+  import("@/components/admin/BroadcastPanel").then((m) => ({ default: m.BroadcastPanel })),
+);
 const ImportQueuePanel = lazy(() =>
   import("@/components/admin/ImportQueuePanel").then((m) => ({ default: m.ImportQueuePanel })),
 );
@@ -448,6 +451,8 @@ function AdminWorkspace({
                     <PassReturnPanel />
                     <BaseReturnPanel />
                   </div>
+                ) : current === "broadcast" ? (
+                  <BroadcastPanel />
                 ) : current === "imports" ? (
                   <ImportQueuePanel />
                 ) : current === "leads" ? (

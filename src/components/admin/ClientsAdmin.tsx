@@ -122,6 +122,7 @@ const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "paid", label: "Платили", filter: { paid: "paid", sort: "paid" } },
   { key: "member", label: "Доступ активен", filter: { paid: "member" } },
   { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
+  { key: "bot-blocked", label: "🚫 Заблокировали бота", filter: { bot: "blocked" } },
 ];
 
 // Filters behind the overview tiles that have no chip of their own: a tile
@@ -858,6 +859,13 @@ function ClientListItem({
             <Star className="w-3 h-3" /> {c.stars_total}
           </span>
         )}
+        {c.bot_blocked_at ? (
+          <span className="text-rose-400" title={`Заблокировал бота ${when(c.bot_blocked_at)}`}>
+            🚫 заблокировал бота
+          </span>
+        ) : c.bot_started_at ? (
+          <span className="text-emerald-400/80">● в боте</span>
+        ) : null}
         {c.member_until && new Date(c.member_until) > new Date() && (
           <span className="text-emerald-400">
             {isForever(c.member_until)
@@ -1520,10 +1528,10 @@ function Overview({
           </Row>
           <Row label="Бот">
             {c.bot_blocked_at
-              ? `остановлен ${when(c.bot_blocked_at)}`
+              ? `🚫 заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
               : c.bot_started_at
-                ? `запущен ${when(c.bot_started_at)}`
-                : "не запускал"}
+                ? `● активен, запущен ${when(c.bot_started_at)}`
+                : "не запускал: бот не может написать первым"}
           </Row>
           <Row label="Открытий приложения">{c.app_opens}</Row>
           <Row label="Сохранённых анкет">{c.favorites.length}</Row>

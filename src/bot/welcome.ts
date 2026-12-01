@@ -1,9 +1,16 @@
-import { InlineKeyboard, type Api, type Bot } from "grammy";
+import { GrammyError, InlineKeyboard, type Api, type Bot } from "grammy";
 import { dbAvailable, listPhotosFor, listPrivateProfiles, listProfiles } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { cityName } from "@/lib/cities";
 import { guestHoursNow } from "@/server/reminders";
-import { stopWelcome, takeDueWelcome, welcomeStats, type WelcomeDue } from "@/server/welcome";
+import {
+  releaseWelcomeStep,
+  stopWelcome,
+  takeDueWelcome,
+  welcomeStats,
+  type WelcomeDue,
+} from "@/server/welcome";
+import { isUnreachableError } from "./delivery-status";
 import { isNewToClub } from "@/server/gifts";
 import { recordBotError } from "./status";
 import { ALERTS_ON, alertButtonText } from "./profile-alerts";
@@ -57,8 +64,17 @@ export async function welcomeMessage(
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
 
   if (d.step === 1) {
+    if (!app) return null;
     const picks = await picksFor(d.city);
-    if (!picks.length || !app) return null;
+    // No profiles with photos to pick from: still greet and open the catalogue,
+    // instead of silently skipping the first message.
+    if (!picks.length) {
+      kb.webApp(W.catalogue[lang], `${app}/profiles`).row();
+      return {
+        text: W.likeIt[lang],
+        kb: kb.text(alertButtonText(lang), ALERTS_ON).row().text(STOP[lang], "welcome:stop"),
+      };
+    }
     const lines = picks.map(
       (p) => `✦ <b>${esc(p.name)}</b>, ${p.age} · ${esc(cityName(p.city_slug, lang))}`,
     );
@@ -161,7 +177,18 @@ export function startWelcomeSeries(api: Api, webAppUrl: string): void {
             reply_markup: msg.kb,
           });
         } catch (e) {
-          console.warn("[welcome] not delivered:", (e as Error).message);
+          if (isUnreachableError(e)) {
+            // Blocked the bot: the status is marked by deliveryStatus and the
+            // series stops (takeDueWelcome skips blocked people).
+            console.info(`[welcome] ${d.userId} blocked the bot — series stopped`);
+          } else if (!(e instanceof GrammyError) || e.error_code === 429 || e.error_code >= 500) {
+            // Telegram or the network failed: give the step back, the next
+            // sweep tries again instead of the step being silently lost.
+            console.warn("[welcome] not delivered, will retry:", (e as Error).message);
+            await releaseWelcomeStep(d.userId, d.step).catch(() => {});
+          } else {
+            console.warn("[welcome] not delivered:", (e as Error).message);
+          }
         }
       }
     } catch (e) {

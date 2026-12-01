@@ -13,6 +13,7 @@ import {
   Inbox,
   Kanban,
   Radio,
+  Send,
   LayoutDashboard,
   MapPin,
   Megaphone,
@@ -43,6 +44,7 @@ export type Tab =
   | "clients"
   | "deals"
   | "base"
+  | "broadcast"
   | "profiles"
   | "imports"
   | "leads"
@@ -125,6 +127,14 @@ export const TABS: TabDef[] = [
     icon: Kanban,
     group: "work",
     perm: "leads",
+  },
+  {
+    id: "broadcast",
+    label: "Рассылки",
+    desc: "Одно сообщение всем, кто открывал бота: выбор аудитории, проба себе, итоги и заявки.",
+    icon: Send,
+    group: "work",
+    ownerOnly: true,
   },
   {
     id: "base",

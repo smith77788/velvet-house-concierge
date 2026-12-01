@@ -72,6 +72,13 @@ function cardText(r: ClientRow): string {
   lines.push(
     `🕑 Активность: ${fmtDate(r.last_seen_at)} · уведомления ${r.notify_status ? "вкл" : "выкл"}`,
   );
+  lines.push(
+    r.bot_blocked_at
+      ? `🚫 Заблокировал бота ${fmtDate(r.bot_blocked_at)}: сообщения не доходят`
+      : r.bot_started_at
+        ? "🤖 Бот: активен"
+        : "🤖 Бота не открывал",
+  );
   return lines.join("\n");
 }
 

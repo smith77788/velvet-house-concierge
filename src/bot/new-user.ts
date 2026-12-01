@@ -17,6 +17,7 @@ import {
 import { storedGuestLang } from "./guest-lang";
 import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
 import { welcomeEnabled } from "@/server/welcome";
+import { isUnreachableError } from "./delivery-status";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
 export const NEW_USER_HELLO = {
@@ -111,6 +112,7 @@ export async function newUserContext(
 }
 
 const DAY_MS = 24 * 3600_000;
+const BLOCKED_NOTE = "🚫 Клиент заблокировал бота";
 
 type Options = { canAct: (id?: number) => boolean; webAppUrl: string };
 
@@ -145,17 +147,33 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
       ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
       : undefined;
     try {
-      // A rejected Web App button must not cost the message itself.
+      // A rejected Web App button must not cost the message itself; a person
+      // who blocked the bot is not tried twice.
       await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) =>
-        open ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
+        open && !isUnreachableError(e) ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
       );
       return true;
     } catch (e) {
+      if (isUnreachableError(e)) {
+        // Status «заблокировал бота» is written by deliveryStatus; say it plainly
+        // and take the buttons that can't work any more off the alert.
+        await ctx
+          .answerCallbackQuery({
+            text: "Клиент заблокировал бота или удалил аккаунт: сообщение не дойдёт. Статус виден в карточке клиента.",
+            show_alert: true,
+          })
+          .catch(() => {});
+        if (!alreadyNoted(ctx, BLOCKED_NOTE))
+          await note(ctx, `${BLOCKED_NOTE} · сообщение не доставлено`);
+        return false;
+      }
       console.warn("[new-user] message to guest failed:", (e as Error).message);
-      await ctx.answerCallbackQuery({
-        text: "Не удалось написать клиенту (остановил бота?).",
-        show_alert: true,
-      });
+      await ctx
+        .answerCallbackQuery({
+          text: "Не получилось отправить, Telegram не ответил. Нажмите ещё раз через минуту.",
+          show_alert: true,
+        })
+        .catch(() => {});
       return false;
     }
   };

@@ -853,6 +853,8 @@ export type ClientFilter = {
   silentDays?: number;
   /** Card created within the last N days. */
   createdDays?: number;
+  /** Bot status: receives messages / blocked the bot / never opened it. */
+  bot?: "active" | "blocked" | "never" | "";
   sort?: ClientSort;
   limit?: number;
   offset?: number;
@@ -951,6 +953,9 @@ async function selectClients(
     conds.push(s`c.last_seen_at > now() - make_interval(days => ${f.activeDays}::int)`);
   if (f.createdDays && f.createdDays > 0)
     conds.push(s`c.created_at > now() - make_interval(days => ${f.createdDays}::int)`);
+  if (f.bot === "active") conds.push(s`c.bot_started_at IS NOT NULL AND c.bot_blocked_at IS NULL`);
+  if (f.bot === "blocked") conds.push(s`c.bot_blocked_at IS NOT NULL`);
+  if (f.bot === "never") conds.push(s`c.bot_started_at IS NULL AND c.bot_blocked_at IS NULL`);
   if (f.silentDays && f.silentDays > 0)
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
