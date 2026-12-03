@@ -9,6 +9,7 @@ import {
   inquirySchema,
   inquiryIdempotencyKey,
   leadKeyboard,
+  guestBlockedAlert,
   clientChatUrl,
   clientText,
   guestLocale,
@@ -252,6 +253,27 @@ describe("inquiryIdempotencyKey", () => {
 
 describe("leadKeyboard", () => {
   const id = "00000000-0000-4000-8000-000000000000";
+  it("shows «Гость заблокировал бота» instead of the bot answer buttons", () => {
+    const kb = leadKeyboard(id, "new", "https://t.me/guest", true, true);
+    const flat = kb.inline_keyboard.flat();
+    expect(flat[0]).toEqual({
+      text: "🚫 Гость заблокировал бота",
+      callback_data: `lead:blk:${id}`,
+    });
+    expect(
+      flat.some((b) => "callback_data" in b && /lead:(reply|qr):/.test(b.callback_data!)),
+    ).toBe(false);
+    // A personal chat is another account: it stays, honestly labelled.
+    expect(flat).toContainEqual({ text: "👤 Написать лично", url: "https://t.me/guest" });
+    expect(flat.map(cb)).toContain(`lead:in_progress:${id}`);
+    // A closed request gets its usual buttons.
+    expect(leadKeyboard(id, "closed", null, true, true).inline_keyboard[0].map(cb)).toEqual([
+      `lead:new:${id}`,
+    ]);
+    const alert = guestBlockedAlert(new Date("2026-12-03T12:53:00Z"));
+    expect(alert).toContain("Гость заблокировал бота");
+    expect(alert.length).toBeLessThanOrEqual(200);
+  });
   it("offers the next statuses and fits Telegram's 64-byte callback limit", () => {
     const kb = leadKeyboard(id);
     const data = kb.inline_keyboard.flat().map(cb);

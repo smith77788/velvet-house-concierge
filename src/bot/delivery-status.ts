@@ -1,4 +1,5 @@
 import { GrammyError, type Transformer } from "grammy";
+import { isUnreachableDescription } from "@/lib/bot-reachability";
 
 // «Активен или заблокировал бота»: every message the bot sends to a person
 // tells us. A 403 «bot was blocked by the user» (or a deleted account) marks
@@ -67,7 +68,9 @@ export function deliveryStatus(hooks: Hooks): Transformer {
     // Positive ids are people; groups and channels are negative.
     if (typeof chatId !== "number" || chatId <= 0) return res;
     if (!res.ok) {
-      if (isBlockedDescription(res.error_code, res.description) && !blocked.has(chatId)) {
+      // Blocked, deleted or «chat not found»: the guest cannot get messages,
+      // so reminders and SLA alerts about them stop (see reminders.ts).
+      if (isUnreachableDescription(res.error_code, res.description) && !blocked.has(chatId)) {
         blocked.add(chatId);
         if (blocked.size > 200_000) blocked.clear();
         void hooks.onBlocked(chatId).catch(() => {});

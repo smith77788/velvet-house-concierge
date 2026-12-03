@@ -1,3 +1,4 @@
+import { ACCESS_LABEL, clientAccess, type ClientAccess } from "@/lib/client-access";
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
 import { DEFAULT_REPLY_TEMPLATES } from "@/lib/reply-templates";
 import { adminIdsWith } from "./telegram-auth";
@@ -855,6 +856,11 @@ export type ClientFilter = {
   createdDays?: number;
   /** Bot status: receives messages / blocked the bot / never opened it. */
   bot?: "active" | "blocked" | "never" | "";
+  /**
+   * One status per person (src/lib/client-access.ts): active / banned /
+   * blocked the bot / never opened it. Mutually exclusive, a ban wins.
+   */
+  access?: ClientAccess | "";
   sort?: ClientSort;
   limit?: number;
   offset?: number;
@@ -956,6 +962,15 @@ async function selectClients(
   if (f.bot === "active") conds.push(s`c.bot_started_at IS NOT NULL AND c.bot_blocked_at IS NULL`);
   if (f.bot === "blocked") conds.push(s`c.bot_blocked_at IS NOT NULL`);
   if (f.bot === "never") conds.push(s`c.bot_started_at IS NULL AND c.bot_blocked_at IS NULL`);
+  if (f.access === "banned") conds.push(s`c.status = 'blocked'`);
+  if (f.access === "bot_blocked")
+    conds.push(s`c.status <> 'blocked' AND c.bot_blocked_at IS NOT NULL`);
+  if (f.access === "active")
+    conds.push(
+      s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NOT NULL`,
+    );
+  if (f.access === "never")
+    conds.push(s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NULL`);
   if (f.silentDays && f.silentDays > 0)
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
@@ -1323,6 +1338,7 @@ export const EXPORT_COLUMNS = [
   "Город",
   "Язык",
   "Статус",
+  "Доступ",
   "Теги",
   "Менеджер",
   "Источник",
@@ -1391,6 +1407,7 @@ export async function exportClients(
       c.city,
       c.locale ?? c.language_code ?? "",
       label(c.status),
+      ACCESS_LABEL[clientAccess(c)],
       c.tags.join(", "),
       c.manager,
       c.source,

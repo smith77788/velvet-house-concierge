@@ -7,6 +7,7 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import { loadCrmSettings } from "./crm-plus";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
+import { clientBlockedAt } from "./guest-reach";
 
 /**
  * Durable CRM automation worker.
@@ -208,7 +209,8 @@ async function staleAndUnreadSlaRows(minutes: number, escalationAfter: number): 
         ) AS "leadStatus"
       FROM client_messages m
       JOIN clients c ON c.id = m.client_id
-      WHERE m.direction = 'in'
+      -- A guest who blocked the bot cannot get the answer: no SLA alarm.
+      WHERE m.direction = 'in' AND c.bot_blocked_at IS NULL
       ORDER BY m.client_id, m.created_at DESC
     )
     SELECT "clientId", "messageId", "displayName", text,
@@ -326,6 +328,9 @@ async function deliver(job: AutomationJob): Promise<void> {
   // Jobs queued before the JSONB fix hold the payload as a JSON string.
   const row: SlaPayload =
     typeof job.payload === "string" ? (JSON.parse(job.payload) as SlaPayload) : job.payload;
+  // Queued before the guest blocked the bot: drop it quietly (the reminders
+  // send one «Гость заблокировал бота» notice per request instead).
+  if (row.clientId && (await clientBlockedAt(row.clientId))) return;
   const { sent, queued } = await notifyAdminsQueued(
     formatSlaAlert(row, job.kind === "escalation"),
     slaReplyMarkup(row),

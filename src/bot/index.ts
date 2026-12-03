@@ -116,6 +116,7 @@ import {
   deliverInquiry,
   escapeHtml as esc,
   formatNewBotUser,
+  guestBlockedAlert,
   inquirySchema,
   leadKeyboard,
   clientChatUrl,
@@ -129,6 +130,7 @@ import { newUserContext, registerNewUserActions } from "./new-user";
 import { notifyAudienceEvent } from "@/server/audience-alerts";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
+import { leadGuestBlockedAt } from "@/server/guest-reach";
 import { registerRelay, startTaskReminders } from "./relay";
 import { addPrimaryWebApp, APP_BUTTON, ensurePinnedAppCard } from "./app-entry";
 import { buildRequestReceipt } from "@/server/request-receipt";
@@ -1262,6 +1264,19 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     webAppUrl: WEBAPP_URL,
   });
 
+  // «🚫 Гость заблокировал бота» under a request: explains why there is no
+  // «Ответить от бота» and when the mark goes away.
+  bot.callbackQuery(/^lead:blk:([0-9a-f-]{36})$/, async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
+    const at = await leadGuestBlockedAt(ctx.match[1]);
+    await ctx.answerCallbackQuery({
+      text: at
+        ? guestBlockedAlert(at)
+        : "Гость снова получает сообщения бота: обновите карточку заявки.",
+      show_alert: true,
+    });
+  });
+
   // Lead status buttons attached to every new-inquiry notification.
   bot.callbackQuery(/^lead:(new|in_progress|closed|lost):([0-9a-f-]{36})$/, async (ctx) => {
     // Re-checked on every tap: the card outlives a right the owner took away.
@@ -1303,7 +1318,13 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
         `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
         {
           entities,
-          reply_markup: leadKeyboard(id, status, clientChatUrl(lead), !!lead.tg_user_id),
+          reply_markup: leadKeyboard(
+            id,
+            status,
+            clientChatUrl(lead),
+            !!lead.tg_user_id,
+            !!(await leadGuestBlockedAt(id)),
+          ),
         },
       );
     } catch (e) {
