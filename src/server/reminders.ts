@@ -8,7 +8,8 @@ import {
   notifyAdmins,
   notifyClient,
 } from "./inquiry";
-import { wantsStatusUpdates } from "./crm";
+import { ensureCrmSchema, wantsStatusUpdates } from "./crm";
+import { leadGuestBlockedAt } from "./guest-reach";
 import { outreachBlocked } from "./outreach-guard";
 import { maybeSendCalendarCheck, maybeSendFadingModels, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
@@ -34,6 +35,8 @@ let _ready: Promise<void> | null = null;
 export function ensureReminderSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
+    // Reminders look at the guest's card («заблокировал бота»).
+    await ensureCrmSchema();
     await sql()`
       CREATE TABLE IF NOT EXISTS lead_reminders (
         lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
@@ -295,7 +298,45 @@ async function claim(leadId: string, kind: string, at = new Date()): Promise<boo
   return rows.length > 0;
 }
 
-const keyboard = (l: DBLead) => leadKeyboard(l.id, l.status, clientChatUrl(l));
+const keyboard = async (l: DBLead) =>
+  leadKeyboard(l.id, l.status, clientChatUrl(l), false, !!(await leadGuestBlockedAt(l.id)));
+
+/**
+ * The guest behind the request blocked the bot (or deleted the account). Used
+ * as `NOT ${guestBlocked(s)}` in the queries below: nobody is nudged or
+ * escalated about a request whose guest cannot get the answer, and the guest
+ * is not written to.
+ */
+const guestBlocked = (s: ReturnType<typeof sql>) => s`EXISTS (
+  SELECT 1 FROM clients gc
+  WHERE (gc.id = l.client_id OR (l.tg_user_id IS NOT NULL AND gc.tg_user_id = l.tg_user_id))
+    AND gc.bot_blocked_at IS NOT NULL)`;
+
+/** Only guests marked within this window get the one-time notice (no backlog after a deploy). */
+export const BLOCKED_NOTICE_HOURS = 48;
+
+/**
+ * Instead of «Заявка ждёт ответа» and the SLA alarms: one notice per open
+ * request that its guest blocked the bot, with the request buttons (close it
+ * or write from a personal account).
+ */
+export function blockedNoticeText(
+  l: Pick<DBLead, "name" | "tg_username" | "profile_name" | "city">,
+): string {
+  return [
+    "🚫 <b>Гость заблокировал бота</b>",
+    "",
+    l.profile_name ? `Анкета: <b>${escapeHtml(l.profile_name)}</b>` : null,
+    `Гость: ${who(l)}`,
+    l.city ? `Город: ${escapeHtml(l.city)}` : null,
+    "",
+    "Сообщения от бота до него не дойдут, поэтому напоминания и эскалации по этой заявке " +
+      "остановлены. Закройте заявку или напишите гостю лично, если есть контакт. " +
+      "Когда гость снова напишет боту, пометка снимется сама.",
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
 
 /** One pass: send every reminder that is due. Returns how many went out. */
 export async function runReminders(now = new Date()): Promise<number> {
@@ -309,14 +350,37 @@ export async function runReminders(now = new Date()): Promise<number> {
     // Only fresh requests: an old backlog after downtime is not re-announced.
     const due = await s<DBLead[]>`
       SELECT l.* FROM leads l
-      WHERE l.status = 'new'
+      WHERE l.status = 'new' AND NOT ${guestBlocked(s)}
         AND l.created_at <= ${now}::timestamptz - make_interval(mins => ${minutes}::int)
         AND l.created_at > ${now}::timestamptz - make_interval(mins => ${minutes * 3}::int)
         AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = ${kind})
       ORDER BY l.created_at LIMIT 50`;
     for (const l of due) {
       if (!(await claim(l.id, kind))) continue;
-      if ((await notifyAdmins(nudgeText(l, minutes), keyboard(l))) > 0) sent++;
+      if ((await notifyAdmins(nudgeText(l, minutes), await keyboard(l))) > 0) sent++;
+    }
+  }
+
+  // The guest blocked the bot: one notice per open request instead of the
+  // reminder chain above and the SLA alarms (crm-automation.ts).
+  {
+    const due = await s<(DBLead & { blocked_at: Date })[]>`
+      SELECT l.*, gc.bot_blocked_at AS blocked_at FROM leads l
+      JOIN LATERAL (
+        SELECT c.bot_blocked_at FROM clients c
+        WHERE (c.id = l.client_id OR (l.tg_user_id IS NOT NULL AND c.tg_user_id = l.tg_user_id))
+          AND c.bot_blocked_at IS NOT NULL
+        LIMIT 1
+      ) gc ON TRUE
+      WHERE l.status IN ('new', 'in_progress')
+        AND gc.bot_blocked_at > ${now}::timestamptz - make_interval(hours => ${BLOCKED_NOTICE_HOURS}::int)
+        AND l.created_at > ${now}::timestamptz - interval '30 days'
+        AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'blocked')
+      ORDER BY l.created_at LIMIT 50`;
+    for (const l of due) {
+      if (!(await claim(l.id, "blocked"))) continue;
+      const kb = leadKeyboard(l.id, l.status, clientChatUrl(l), false, true);
+      if ((await notifyAdmins(blockedNoticeText(l), kb)) > 0) sent++;
     }
   }
 
@@ -328,13 +392,14 @@ export async function runReminders(now = new Date()): Promise<number> {
       const due = await s<DBLead[]>`
         SELECT l.* FROM leads l
         WHERE l.status = 'new' AND l.date IN (${today}, ${addDays(today, 1)})
+          AND NOT ${guestBlocked(s)}
           AND l.created_at <= ${now}::timestamptz - make_interval(mins => ${SOON_AFTER_MINUTES}::int)
           AND l.created_at > ${now}::timestamptz - interval '3 days'
           AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'soon')
         ORDER BY l.date, l.created_at LIMIT 50`;
       for (const l of due) {
         if (!(await claim(l.id, "soon"))) continue;
-        if ((await notifyAdmins(soonText(l, today), keyboard(l))) > 0) sent++;
+        if ((await notifyAdmins(soonText(l, today), await keyboard(l))) > 0) sent++;
       }
     }
   }
@@ -343,7 +408,7 @@ export async function runReminders(now = new Date()): Promise<number> {
   {
     const waiting = await s<DBLead[]>`
       SELECT l.* FROM leads l
-      WHERE l.status = 'new' AND l.tg_user_id IS NOT NULL
+      WHERE l.status = 'new' AND l.tg_user_id IS NOT NULL AND NOT ${guestBlocked(s)}
         AND l.created_at <= ${now}::timestamptz - make_interval(mins => ${GUEST_WAIT_MINUTES}::int)
         AND l.created_at > ${now}::timestamptz - make_interval(mins => ${GUEST_WAIT_MINUTES * 3}::int)
         AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'wait')
@@ -387,11 +452,17 @@ export async function runReminders(now = new Date()): Promise<number> {
       LIMIT 100`;
     for (const l of due) {
       if (!(await claim(l.id, "eve"))) continue;
-      await notifyAdmins(eveAdminText(l), keyboard(l));
+      const blocked = !!(await leadGuestBlockedAt(l.id));
+      await notifyAdmins(
+        eveAdminText(l) +
+          (blocked ? "\n\n🚫 Гость заблокировал бота: напоминание ему не отправлено." : ""),
+        leadKeyboard(l.id, l.status, clientChatUrl(l), false, blocked),
+      );
       // Respect the guest's "tell me how my requests are going" choice (My
       // profile) and the owner's switch in «Автосообщения».
       if (
         l.tg_user_id &&
+        !blocked &&
         (await autoMessageEnabled("eve_reminder")) &&
         (await wantsStatusUpdates(Number(l.tg_user_id)))
       ) {
@@ -426,7 +497,7 @@ export async function runReminders(now = new Date()): Promise<number> {
         ORDER BY l.created_at LIMIT 50`;
       for (const l of due) {
         if (!(await claim(l.id, "outcome", now))) continue;
-        if ((await notifyAdmins(outcomeText(l, today), keyboard(l))) > 0) sent++;
+        if ((await notifyAdmins(outcomeText(l, today), await keyboard(l))) > 0) sent++;
       }
       // Still unmarked two days later: one last question, then the request
       // waits in the admin "Today" queue (Заявки без итога).
@@ -439,7 +510,7 @@ export async function runReminders(now = new Date()): Promise<number> {
         ORDER BY l.created_at LIMIT 50`;
       for (const l of again) {
         if (!(await claim(l.id, "outcome2", now))) continue;
-        if ((await notifyAdmins(outcomeText(l, today, true), keyboard(l))) > 0) sent++;
+        if ((await notifyAdmins(outcomeText(l, today, true), await keyboard(l))) > 0) sent++;
       }
     }
   }
@@ -453,7 +524,7 @@ export async function runReminders(now = new Date()): Promise<number> {
     const due = await s<(DBLead & { live_profile: string | null })[]>`
       SELECT l.*, p.id AS live_profile FROM leads l
       LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
-      WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL
+      WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL AND NOT ${guestBlocked(s)}
         AND COALESCE(l.outcome, 'done') = 'done'
         -- The date is free text: "2026-02-30" passes a plain digit pattern and
         -- would make ::date throw, stopping every later pass. Build it from

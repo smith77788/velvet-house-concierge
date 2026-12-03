@@ -83,6 +83,7 @@ const filterSchema = z.object({
   mine: z.boolean().optional(),
   createdDays: z.number().int().min(0).max(3650).optional(),
   bot: z.enum(["active", "blocked", "never", ""]).optional(),
+  access: z.enum(["active", "banned", "bot_blocked", "never", ""]).optional(),
   priority: z.enum(["urgent", "high", "normal", "low", ""]).optional(),
   sla: z.enum(["overdue", "at_risk", "all", ""]).optional(),
   sort: z

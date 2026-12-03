@@ -9,6 +9,8 @@ export class SendError extends Error {
     message: string,
     readonly status?: number,
     readonly retryAfterSec?: number,
+    /** Telegram's own words, e.g. «Forbidden: bot was blocked by the user». */
+    readonly description?: string,
   ) {
     super(message);
     this.name = "SendError";
@@ -21,13 +23,18 @@ export class SendError extends Error {
  * and count as transient.
  */
 export function asSendError(error: unknown): unknown {
-  const e = error as { error_code?: unknown; parameters?: { retry_after?: unknown } } | null;
+  const e = error as {
+    error_code?: unknown;
+    description?: unknown;
+    parameters?: { retry_after?: unknown };
+  } | null;
   if (e && typeof e === "object" && typeof e.error_code === "number") {
     const retryAfter = e.parameters?.retry_after;
     return new SendError(
       (error as Error).message ?? `Telegram ${e.error_code}`,
       e.error_code,
       typeof retryAfter === "number" ? retryAfter : undefined,
+      typeof e.description === "string" ? e.description : undefined,
     );
   }
   return error;

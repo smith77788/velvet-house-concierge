@@ -3,7 +3,8 @@ import { InlineKeyboard, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db";
-import { escapeHtml as esc } from "@/server/inquiry";
+import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
+import { leadGuestBlockedAt } from "@/server/guest-reach";
 import {
   ackedRecently,
   allowDirect,
@@ -1120,6 +1121,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.callbackQuery(/^lead:reply:([0-9a-f-]{36})$/, async (ctx: any) => {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    // An old card from before the guest blocked the bot: say so instead of
+    // opening a reply that cannot be delivered.
+    const blockedAt = await leadGuestBlockedAt(ctx.match[1]);
+    if (blockedAt)
+      return ctx.answerCallbackQuery({ text: guestBlockedAlert(blockedAt), show_alert: true });
     const clientId = await leadClientId(ctx.match[1]).catch(() => null);
     if (!clientId)
       return ctx.answerCallbackQuery({
@@ -1281,6 +1287,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.callbackQuery(/^lead:qr:([0-9a-f-]{36})$/, async (ctx: any) => {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    // An old card from before the guest blocked the bot: say so instead of
+    // opening a reply that cannot be delivered.
+    const blockedAt = await leadGuestBlockedAt(ctx.match[1]);
+    if (blockedAt)
+      return ctx.answerCallbackQuery({ text: guestBlockedAlert(blockedAt), show_alert: true });
     const clientId = await leadClientId(ctx.match[1]).catch(() => null);
     if (!clientId)
       return ctx.answerCallbackQuery({

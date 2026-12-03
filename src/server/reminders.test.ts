@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agencyHour,
+  blockedNoticeText,
   eveAdminText,
   eveGuestKeyboard,
   eveGuestText,
@@ -19,6 +20,13 @@ const lead = {
 };
 
 describe("reminders", () => {
+  it("tells managers once that the guest blocked the bot", () => {
+    const t = blockedNoticeText(lead);
+    expect(t).toContain("Гость заблокировал бота");
+    expect(t).toContain("Иван &lt;b&gt;");
+    expect(t).toContain("напоминания и эскалации по этой заявке остановлены");
+  });
+
   it("uses agency (Moscow) hours for guest messages", () => {
     expect(agencyHour(new Date("2026-10-11T07:30:00Z"))).toBe(10);
     expect(guestHoursNow(new Date("2026-10-11T07:30:00Z"))).toBe(false);

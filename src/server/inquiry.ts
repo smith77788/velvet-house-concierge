@@ -25,7 +25,7 @@ import { inquirySchema, type Inquiry } from "@/lib/inquiry.schemas";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
-import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
+import { CALENDAR_TZ, formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
 import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
@@ -33,6 +33,7 @@ import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brie
 import { allowDistributedRateLimit } from "./distributed-rate-limit";
 import { noteBotSend, vanishTimerOf } from "./vanish";
 import { quietBody } from "./quiet";
+import { isUnreachableDescription } from "@/lib/bot-reachability";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -275,6 +276,22 @@ export function clientChatUrl(lead: {
   return null;
 }
 
+/** The status button that replaces «Ответить от бота» for a guest who blocked the bot. */
+export const GUEST_BLOCKED_BUTTON = "🚫 Гость заблокировал бота";
+
+/** What a manager reads after tapping that button. ≤200 chars (Telegram alert limit). */
+export function guestBlockedAlert(blockedAt: string | Date | null | undefined): string {
+  const d = blockedAt ? new Date(blockedAt) : null;
+  const when =
+    d && Number.isFinite(d.getTime())
+      ? ` ${d.toLocaleString("ru-RU", { timeZone: CALENDAR_TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+      : "";
+  return (
+    `Гость заблокировал бота${when}. Сообщения от бота не доходят, напоминания по заявке ` +
+    "остановлены. Пометка снимется сама, когда гость снова напишет боту."
+  ).slice(0, 200);
+}
+
 /**
  * Inline buttons under a lead: move it through its statuses and, when the guest
  * can be reached in a messenger, open the chat with them in one tap.
@@ -285,6 +302,12 @@ export function leadKeyboard(
   chatUrl?: string | null,
   /** The guest wrote from Telegram: they can be answered from the bot. */
   botReply = false,
+  /**
+   * The guest blocked the bot (or deleted the account): nothing sent from the
+   * bot reaches them. The bot answer buttons give way to a status button that
+   * explains it; a personal chat link (another account) stays.
+   */
+  guestBlocked = false,
 ): InlineKeyboardMarkup {
   const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
   // Closing asks how it ended: a request that fell through must not get a
@@ -298,12 +321,17 @@ export function leadKeyboard(
         : [[btn("🟡 В работу", "in_progress")], close];
   const label = chatUrl?.startsWith("https://wa.me/")
     ? "💬 Написать в WhatsApp"
-    : botReply
+    : botReply || guestBlocked
       ? "👤 Написать лично"
       : "💬 Написать клиенту";
   // Answering from the bot comes first: the guest gets it in the chat they
   // already have with the bot, and the reply stays in their card.
   const open = status !== "closed" && status !== "lost";
+  if (guestBlocked && open) {
+    const status = [[{ text: GUEST_BLOCKED_BUTTON, callback_data: `lead:blk:${leadId}` }]];
+    const personal = chatUrl ? [[{ text: label, url: chatUrl }]] : [];
+    return { inline_keyboard: [...status, ...personal, ...rows] };
+  }
   const contact = [
     ...(botReply && open
       ? [
@@ -338,12 +366,14 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
+      description?: string;
       parameters?: { retry_after?: number };
     } | null;
     throw new SendError(
       `sendMessage to ${chatId} failed: HTTP ${res.status}`,
       res.status,
       body?.parameters?.retry_after,
+      body?.description,
     );
   }
   if (vanishTimerOf(chatId)) {
@@ -492,6 +522,10 @@ export async function notifyClient(
     // guest's choice, not a server error: no retries and no owner alert.
     const status = e instanceof SendError ? e.status : undefined;
     if (status === 403 || status === 400) {
+      // These sends bypass the bot's own delivery watcher: mark the guest
+      // here, so reminders and SLA alerts about them stop.
+      if (e instanceof SendError && isUnreachableDescription(status, e.description))
+        await import("./broadcast").then((m) => m.markBotBlocked(chatId)).catch(() => {});
       await logBotMessage(chatId, text, false);
       return false;
     }

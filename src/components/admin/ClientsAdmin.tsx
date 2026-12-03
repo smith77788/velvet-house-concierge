@@ -6,6 +6,13 @@ import { plainBrandName } from "@/lib/brand-name";
 import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
 import { ProfileName } from "./admin-links";
+import {
+  ACCESS_ICON,
+  ACCESS_LABEL,
+  CLIENT_ACCESS,
+  clientAccess,
+  type ClientAccess,
+} from "@/lib/client-access";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import {
@@ -122,7 +129,9 @@ const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "paid", label: "Платили", filter: { paid: "paid", sort: "paid" } },
   { key: "member", label: "Доступ активен", filter: { paid: "member" } },
   { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
-  { key: "bot-blocked", label: "🚫 Заблокировали бота", filter: { bot: "blocked" } },
+  { key: "access-active", label: "● Активные", filter: { access: "active" } },
+  { key: "access-banned", label: "⛔ Забанены", filter: { access: "banned" } },
+  { key: "bot-blocked", label: "🚫 Заблокировали бота", filter: { access: "bot_blocked" } },
 ];
 
 // Filters behind the overview tiles that have no chip of their own: a tile
@@ -835,6 +844,7 @@ function ClientListItem({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-ivory/60">
+        <AccessBadge c={c} />
         <span className="inline-flex items-center gap-1">
           <Clock3 className="w-3 h-3" /> {ago(c.last_seen_at)}
         </span>
@@ -859,13 +869,6 @@ function ClientListItem({
             <Star className="w-3 h-3" /> {c.stars_total}
           </span>
         )}
-        {c.bot_blocked_at ? (
-          <span className="text-rose-400" title={`Заблокировал бота ${when(c.bot_blocked_at)}`}>
-            🚫 заблокировал бота
-          </span>
-        ) : c.bot_started_at ? (
-          <span className="text-emerald-400/80">● в боте</span>
-        ) : null}
         {c.member_until && new Date(c.member_until) > new Date() && (
           <span className="text-emerald-400">
             {isForever(c.member_until)
@@ -885,6 +888,34 @@ function ClientListItem({
         ))}
       </div>
     </button>
+  );
+}
+
+const ACCESS_CLS: Record<ClientAccess, string> = {
+  active: "text-emerald-400 border-emerald-400/40",
+  banned: "text-rose-400 border-rose-400/50 bg-rose-400/10",
+  bot_blocked: "text-rose-300 border-rose-300/40",
+  never: "text-ivory/50 border-ivory/20",
+};
+
+/** Активен / Забанен / Заблокировал бота / Не запускал бота, on every row. */
+function AccessBadge({ c }: { c: ClientRow }) {
+  const a = clientAccess(c);
+  const title =
+    a === "bot_blocked" && c.bot_blocked_at
+      ? `Заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
+      : a === "banned"
+        ? "Доступ закрыт: бот, приложение и сайт его не обслуживают"
+        : a === "never"
+          ? "Пришёл с сайта или из приложения, бота не открывал"
+          : "Получает сообщения бота";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-1.5 rounded-full border font-medium ${ACCESS_CLS[a]}`}
+      title={title}
+    >
+      {ACCESS_ICON[a]} {ACCESS_LABEL[a]}
+    </span>
   );
 }
 
@@ -1018,12 +1049,31 @@ function download(base64: string, fileName: string, mime: string) {
 
 function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
+  // Export by status: everyone (as filtered) or one of the four statuses.
+  const [access, setAccess] = useState<ClientAccess | "">(filter.access ?? "");
+  const base = { ...filter, access: undefined, limit: 1, offset: 0 };
+  const counts = useQuery({
+    queryKey: ["crm-access-counts", base],
+    queryFn: async () => {
+      const entries = await Promise.all(
+        CLIENT_ACCESS.map(async (a) => {
+          const r = await crmList({
+            data: { initData: initData(), filter: { ...base, access: a } },
+          });
+          return [a, r?.total ?? 0] as const;
+        }),
+      );
+      return Object.fromEntries(entries) as Record<ClientAccess, number>;
+    },
+    staleTime: 30_000,
+  });
+  const total = counts.data ? CLIENT_ACCESS.reduce((t, a) => t + counts.data![a], 0) : count;
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
         data: {
           initData: initData(),
-          filter: { ...filter, limit: undefined, offset: undefined },
+          filter: { ...filter, access, limit: undefined, offset: undefined },
           format,
           delivery,
         },
@@ -1041,8 +1091,24 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
   return (
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
-        Выгрузятся клиенты по текущему поиску и фильтрам: <b className="text-ivory">{count}</b>. Все
-        поля карточки, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
+        Выгрузятся клиенты по текущему поиску и фильтрам
+        {access ? ` со статусом «${ACCESS_LABEL[access]}»` : ""}:{" "}
+        <b className="text-ivory">{access ? (counts.data?.[access] ?? "…") : total}</b>. Все поля
+        карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {(["", ...CLIENT_ACCESS] as const).map((a) => (
+          <button
+            key={a || "all"}
+            onClick={() => setAccess(a)}
+            className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
+          >
+            {a ? `${ACCESS_ICON[a]} ${ACCESS_LABEL[a]}` : "Все статусы"}
+            {counts.data && (
+              <span className="ml-1 text-ivory/50">{a ? counts.data[a] : total}</span>
+            )}
+          </button>
+        ))}
       </div>
       <div className="flex gap-1.5">
         {(["xlsx", "csv", "vcf"] as const).map((f) => (
