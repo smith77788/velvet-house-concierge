@@ -18,6 +18,7 @@ import {
   useMainButton,
   isTelegram,
   getTelegramUser,
+  ensureBotCanWrite,
   type InquiryPayload,
 } from "@/lib/telegram";
 import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
@@ -464,6 +465,9 @@ export function InquiryForm({
       // Works on the website and in every Mini App launch mode.
       const { type: _type, ...fields } = payload;
       const initData = getInitData() || (await waitForInitData(5000));
+      // Without this, a guest who never pressed «Start» in the bot gets no
+      // reply at all: Telegram answers «chat not found» to every message.
+      if (initData) await ensureBotCanWrite();
       const res = await submitInquiry({
         data: { ...fields, initData, website, campaign: getCampaignRef() },
       });

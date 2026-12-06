@@ -12,6 +12,8 @@ export type TelegramUser = {
   username?: string;
   language_code?: string;
   photo_url?: string;
+  /** Whether the bot may write to this user (they started it or allowed it). */
+  allows_write_to_pm?: boolean;
 };
 
 type WebAppButton = {
@@ -127,6 +129,8 @@ export type TelegramWebApp = {
     chooseChatTypes?: Array<"users" | "bots" | "groups" | "channels">,
   ) => void;
   isVersionAtLeast?: (v: string) => boolean;
+  /** Bot API 6.9+: asks the user to let the bot write to them. */
+  requestWriteAccess?: (callback?: (granted: boolean) => void) => void;
   onEvent: (e: string, cb: () => void) => void;
   offEvent: (e: string, cb: () => void) => void;
 };
@@ -858,6 +862,36 @@ export function sendInquiry(payload: InquiryPayload): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Make sure the bot may write to this guest before they send a request.
+ * A guest who opened the Mini App from a link, but never pressed «Start» in
+ * the bot, is unknown to the bot: every reply then fails with «chat not
+ * found» although the guest sees a chat with the bot. Telegram's own prompt
+ * fixes that in one tap. Resolves true when the bot can write, false when
+ * the guest declined, null outside Telegram or on an old client.
+ */
+export function ensureBotCanWrite(timeoutMs = 60_000): Promise<boolean | null> {
+  const w = tg();
+  const user = w?.initDataUnsafe?.user;
+  if (!w || !user) return Promise.resolve(null);
+  if (user.allows_write_to_pm) return Promise.resolve(true);
+  if (typeof w.requestWriteAccess !== "function" || !w.isVersionAtLeast?.("6.9"))
+    return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    try {
+      w.requestWriteAccess!((granted) => {
+        clearTimeout(timer);
+        if (granted) user.allows_write_to_pm = true;
+        resolve(!!granted);
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
 }
 
 export function getTelegramUser(): TelegramUser | undefined {
