@@ -22,7 +22,10 @@ import {
   requestRoomTransition,
   type RequestRoomResult,
 } from "@/lib/request-room.server";
-import { CITIES, getCity } from "@/lib/cities";
+import { CITIES, getCity, LANGUAGES, languageLabel } from "@/lib/cities";
+import { useCatalog } from "@/lib/useCatalog";
+import { profileMatchesCity } from "@/lib/profile-locations";
+import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
 import type { MultiCityPlannerInput, MultiCityPlannerResult } from "@/server/multi-city-planner";
 import type { RequestRoomState, RequestRoomView } from "@/server/request-room";
 import type {
@@ -609,6 +612,7 @@ export function RequestRoomEntry() {
   const { initData, ready } = useChatAuth();
   const nav = useNavigate();
   const [form, setForm] = useState({
+    profileId: null as string | null,
     profileName: "",
     city: CITIES[0]?.slug ?? "",
     date: "",
@@ -631,6 +635,9 @@ export function RequestRoomEntry() {
       d.length === 1 && !d[0].startAt && !d[0].endAt ? [{ ...d[0], citySlug: firstLive }] : d,
     );
   }, [cityTouched, firstLive, cityChoices, form.city]);
+  // Profiles in the chosen city, offered as chips instead of typing a name.
+  const { profiles: catalog } = useCatalog();
+  const cityProfiles = catalog.filter((p) => profileMatchesCity(p, form.city)).slice(0, 12);
   const create = useMutation({
     mutationFn: () =>
       requestRoomCreate({
@@ -641,7 +648,7 @@ export function RequestRoomEntry() {
             const itinerary = plannerEnabled ? draftToItinerary(plannerDraft) : null;
             return {
               snapshot: {
-                profileId: null,
+                profileId: form.profileId,
                 profileName: form.profileName,
                 city: cityName(form.city, locale),
                 date: form.date || null,
@@ -688,30 +695,38 @@ export function RequestRoomEntry() {
             create.mutate();
           }}
         >
-          <Field
-            label={T.profileName}
-            value={form.profileName}
-            required
-            onChange={(v) => setForm({ ...form, profileName: v })}
+          {/* City first, as one-tap chips: it narrows the profiles offered below. */}
+          <QuickPick
+            label={T.city}
+            value={form.city}
+            options={cityChoices.map((city) => ({
+              value: city.slug,
+              label: cityName(city.slug, locale),
+            }))}
+            onPick={(city) => {
+              setCityTouched(true);
+              setForm({ ...form, city });
+            }}
           />
-          <label className="request-room-entry-city block text-sm text-ink-2">
-            <span className="mb-2 block">{T.city}</span>
-            <select
-              className="input w-full"
+          <div>
+            <Field
+              label={T.profileName}
+              value={form.profileName}
               required
-              value={form.city}
-              onChange={(event) => {
-                setCityTouched(true);
-                setForm({ ...form, city: event.target.value });
-              }}
-            >
-              {cityChoices.map((city) => (
-                <option key={city.slug} value={city.slug}>
-                  {cityName(city.slug, locale)}
-                </option>
-              ))}
-            </select>
-          </label>
+              // Typed by hand: no longer tied to a catalogue profile.
+              onChange={(v) => setForm({ ...form, profileName: v, profileId: null })}
+            />
+            {cityProfiles.length > 0 && (
+              <QuickPick
+                value={form.profileId ?? ""}
+                options={cityProfiles.map((p) => ({ value: p.id, label: p.name }))}
+                onPick={(id) => {
+                  const p = cityProfiles.find((x) => x.id === id);
+                  if (p) setForm({ ...form, profileId: p.id, profileName: p.name });
+                }}
+              />
+            )}
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label={T.date}
@@ -725,10 +740,31 @@ export function RequestRoomEntry() {
               onChange={(v) => setForm({ ...form, duration: v })}
             />
           </div>
+          {/* Common answers one tap away; stored in Russian for the managers. */}
+          <QuickPick
+            value={form.duration}
+            options={DURATIONS.map((d) => ({
+              value: DURATION_LABEL[d].ru,
+              label: DURATION_LABEL[d][locale],
+            }))}
+            onPick={(duration) =>
+              setForm({ ...form, duration: form.duration === duration ? "" : duration })
+            }
+          />
           <Field
             label={T.language}
             value={form.language}
             onChange={(v) => setForm({ ...form, language: v })}
+          />
+          <QuickPick
+            value={form.language}
+            options={LANGUAGES.slice(0, 5).map((l) => ({
+              value: l,
+              label: languageLabel(l, locale),
+            }))}
+            onPick={(language) =>
+              setForm({ ...form, language: form.language === language ? "" : language })
+            }
           />
           <label className="block text-sm text-ink-2">
             <span className="mb-2 block">{T.notes}</span>
@@ -1868,6 +1904,46 @@ function ErrorState({ text, onRetry, T }: { text: string; onRetry: () => void; T
         <RefreshCw className="h-4 w-4" />
         {T.retry}
       </button>
+    </div>
+  );
+}
+
+/** One-tap answers under a field (or instead of a select): single choice, chips. */
+function QuickPick({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label?: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onPick: (value: string) => void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div className={`block text-sm text-ink-2 ${label ? "request-room-entry-city" : ""}`}>
+      {label && <span className="mb-2 block">{label}</span>}
+      <div
+        className={`flex flex-wrap gap-2 ${label ? "" : "mt-2"}`}
+        role="group"
+        aria-label={label}
+      >
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={o.value === value}
+            onClick={() => {
+              haptic.select();
+              onPick(o.value);
+            }}
+            className="chip [--chip-h:2.5rem]"
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
