@@ -26,11 +26,11 @@ function setup(known: number[] = []) {
 }
 
 describe("deliveryStatus", () => {
-  it("marks a person blocked once on 403 «blocked by the user»", async () => {
+  it("persists confirmed blocks before returning each API result", async () => {
     const { onBlocked, onActive, call } = setup();
     await call(blockedRes);
     await call(blockedRes);
-    expect(onBlocked).toHaveBeenCalledTimes(1);
+    expect(onBlocked).toHaveBeenCalledTimes(2);
     expect(onBlocked).toHaveBeenCalledWith(42);
     expect(onActive).not.toHaveBeenCalled();
   });
@@ -40,7 +40,7 @@ describe("deliveryStatus", () => {
     await flush();
     await call(okRes);
     await call(okRes);
-    expect(onActive).toHaveBeenCalledTimes(1);
+    expect(onActive).toHaveBeenCalledTimes(2);
   });
 
   it("ignores groups, channels and non-delivery methods", async () => {
@@ -56,6 +56,9 @@ describe("deliveryStatus", () => {
     const { onBlocked, call } = setup();
     await call({ ok: false, error_code: 400, description: "Bad Request: message is too long" });
     await call({ ok: false, error_code: 429, description: "Too Many Requests" });
+    await call({ ok: false, error_code: 400, description: "Bad Request: chat not found" });
+    await call({ ok: false, error_code: 503, description: "Unavailable" });
+    await call(blockedRes, "getChat", 42);
     expect(onBlocked).not.toHaveBeenCalled();
   });
 

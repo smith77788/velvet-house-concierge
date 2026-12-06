@@ -1,7 +1,7 @@
 import { GrammyError, InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { isBannedId, isOwnerId } from "@/server/telegram-auth";
-import { broadcastAudience, markBotBlocked, optOutBroadcasts } from "@/server/broadcast";
+import { broadcastAudience, optOutBroadcasts } from "@/server/broadcast";
 import { OPT_OUT } from "./broadcast-worker";
 import { keepMessage } from "./screen";
 import { allowSectionArt } from "./section-art";
@@ -72,7 +72,7 @@ async function runBroadcast(
           (e.error_code === 403 || /blocked|deactivated|chat not found/i.test(e.description));
         if (blockedUser) {
           blocked++;
-          void markBotBlocked(id);
+          // Per-bot deliveryStatus records the exact Telegram result.
         } else {
           failed++;
           if (failed <= 3) recordBotError(e);

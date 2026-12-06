@@ -8,6 +8,7 @@ import { loadCrmSettings } from "./crm-plus";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
 import { clientBlockedAt } from "./guest-reach";
+import { ensureBotReachability, primaryBotId } from "./bot-reachability";
 
 /**
  * Durable CRM automation worker.
@@ -34,6 +35,7 @@ type AutomationJob = {
 };
 
 type SlaPayload = {
+  botId?: number | null;
   clientId: string;
   messageId: string;
   /** Latest open lead for this client, when the conversation came from a lead. */
@@ -69,6 +71,7 @@ export function ensureCrmAutomationSchema(): Promise<void> {
   if (!dbAvailable()) return Promise.resolve();
   schemaReady ??= (async () => {
     await ensureCrmSchema();
+    await ensureBotReachability();
     const s = sql();
     await s`
       CREATE TABLE IF NOT EXISTS crm_automation_jobs (
@@ -189,10 +192,10 @@ async function staleAndUnreadSlaRows(minutes: number, escalationAfter: number): 
   return await sql()<SlaRow[]>`
     WITH latest AS (
       SELECT DISTINCT ON (m.client_id)
-        m.id::text AS "messageId", m.client_id AS "clientId", m.text,
+        m.id::text AS "messageId", m.client_id AS "clientId", m.text, m.bot_id AS "botId",
         m.created_at AS "createdAt", m.alerted_at AS "alertedAt",
         m.read_at AS "readAt",
-        c.display_name AS "displayName", c.manager_id AS "managerId",
+        c.display_name AS "displayName", c.manager_id AS "managerId", c.tg_user_id AS "guestId",
         (
           SELECT l.id::text
           FROM leads l
@@ -210,16 +213,19 @@ async function staleAndUnreadSlaRows(minutes: number, escalationAfter: number): 
       FROM client_messages m
       JOIN clients c ON c.id = m.client_id
       -- A guest who blocked the bot cannot get the answer: no SLA alarm.
-      WHERE m.direction = 'in' AND c.bot_blocked_at IS NULL
+      WHERE m.direction = 'in'
       ORDER BY m.client_id, m.created_at DESC
     )
-    SELECT "clientId", "messageId", "displayName", text,
+    SELECT "clientId", "messageId", "displayName", text, "botId",
       "managerId", "createdAt" AS "waitingSince", "alertedAt", "createdAt", "readAt",
       GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - "createdAt")) / 60)::int) AS minutes
     FROM latest
     WHERE "createdAt" <= now() - make_interval(mins => ${minutes}::int)
       AND "createdAt" > now() - interval '7 days'
       AND "readAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM bot_chat_reachability br WHERE br.tg_user_id = "guestId"
+          AND br.bot_id = COALESCE("botId", ${primaryBotId()}) AND br.state = 'blocked')
       AND (
         "alertedAt" IS NULL
         OR "createdAt" <= now() - make_interval(mins => ${escalationAfter}::int)
@@ -330,7 +336,11 @@ async function deliver(job: AutomationJob): Promise<void> {
     typeof job.payload === "string" ? (JSON.parse(job.payload) as SlaPayload) : job.payload;
   // Queued before the guest blocked the bot: drop it quietly (the reminders
   // send one «Гость заблокировал бота» notice per request instead).
-  if (row.clientId && (await clientBlockedAt(row.clientId))) return;
+  if (
+    row.clientId &&
+    (await clientBlockedAt(row.clientId, row.botId ? Number(row.botId) : primaryBotId()))
+  )
+    return;
   const { sent, queued } = await notifyAdminsQueued(
     formatSlaAlert(row, job.kind === "escalation"),
     slaReplyMarkup(row),
@@ -338,7 +348,7 @@ async function deliver(job: AutomationJob): Promise<void> {
   if (sent === 0 && queued === 0) throw new Error("no manager notification accepted");
 }
 
-async function runPass(): Promise<void> {
+export async function runPass(): Promise<void> {
   if (stopping || activePass) return;
   const pass = (async () => {
     await withDistributedJobLock("job:crm-automation", async () => {

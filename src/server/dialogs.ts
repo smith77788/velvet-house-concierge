@@ -22,6 +22,7 @@ export type StoredMessage = {
   tgMessageId?: number | null;
   author?: string | null;
   delivered?: boolean;
+  botId?: number | null;
 };
 
 /** A delivered message a person on the team wrote (not the bot or the CRM's own). */
@@ -46,11 +47,12 @@ export async function storeMessage(m: StoredMessage): Promise<boolean> {
     tg_message_id: m.tgMessageId ?? null,
     author: m.author ?? null,
     delivered: m.delivered ?? true,
+    bot_id: m.botId ?? null,
     // A manager's reply means the conversation has been read.
     read_at: m.direction === "out" ? new Date() : null,
   })} ON CONFLICT DO NOTHING RETURNING id`;
   if (inserted.length === 0) return false;
-  if (m.direction === "out") {
+  if (m.direction === "out" && m.delivered !== false) {
     await s`UPDATE client_messages SET read_at = now()
       WHERE client_id = ${m.clientId} AND direction = 'in' AND read_at IS NULL`;
     // A manager answering the guest takes their new requests into work, so
@@ -58,7 +60,8 @@ export async function storeMessage(m: StoredMessage): Promise<boolean> {
     if (isManagerAnswer(m))
       await s`UPDATE leads SET status = 'in_progress'
         WHERE client_id = ${m.clientId} AND status = 'new'`;
-  } else await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
+  } else if (m.direction === "in")
+    await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
   return true;
 }
 

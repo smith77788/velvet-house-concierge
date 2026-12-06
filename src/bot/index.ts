@@ -16,6 +16,8 @@ import {
 import { runChatsConcurrently, type UpdateScheduler } from "./concurrency";
 import { floodRetry } from "./flood-retry";
 import { deliveryStatus, isBotBlockedError } from "./delivery-status";
+import { observeBotReachability } from "@/server/bot-reachability";
+import { botIdFromToken } from "@/lib/bot-reachability";
 import { startBroadcastWorker } from "./broadcast-worker";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
@@ -448,13 +450,14 @@ export function isGuestContent(message: object): boolean {
 }
 
 const seenStarts = new Set<string>();
-const seenUpdateIds = new Set<number>();
+const seenUpdateIds = new Set<string>();
 
 /** Telegram may redeliver one update; claim its update id once per process. */
-function isRepeatedUpdate(updateId: unknown): boolean {
+function isRepeatedUpdate(updateId: unknown, botId: number): boolean {
   if (typeof updateId !== "number" || !Number.isSafeInteger(updateId) || updateId < 0) return false;
-  if (seenUpdateIds.has(updateId)) return true;
-  seenUpdateIds.add(updateId);
+  const key = `${botId}:${updateId}`;
+  if (seenUpdateIds.has(key)) return true;
+  seenUpdateIds.add(key);
   if (seenUpdateIds.size > 10_000) seenUpdateIds.delete(seenUpdateIds.values().next().value!);
   return false;
 }
@@ -605,17 +608,6 @@ export function startBot(): void {
   bot = new Bot(token);
   // Innermost transformer: a 429 is waited out before any other layer sees it.
   bot.api.config.use(floodRetry());
-  // Every send to a person updates their «active / blocked the bot» status.
-  bot.api.config.use(
-    deliveryStatus({
-      onBlocked: (id) => import("@/server/broadcast").then((m) => m.markBotBlocked(id)),
-      onActive: (id) => import("@/server/broadcast").then((m) => m.markBotActive(id)),
-      loadBlocked: () =>
-        dbAvailable()
-          ? import("@/server/broadcast").then((m) => m.blockedTgIds())
-          : Promise.resolve([]),
-    }),
-  );
   liveBot.__velvetHouseBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
@@ -648,10 +640,20 @@ export function startBot(): void {
  * all — so a mirror is a live alternate entrance, not a second broadcaster.
  */
 export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): UpdateScheduler {
+  // Install on every bot, including mirrors. Never share a user's delivery state.
+  const deliveryBotId = botIdFromToken(bot.token);
+  bot.api.config.use(
+    deliveryStatus({
+      onBlocked: (id) => observeBotReachability(deliveryBotId, id, "blocked", "telegram-api"),
+      onActive: (id) => observeBotReachability(deliveryBotId, id, "active", "telegram-api"),
+      onUnavailable: (id, state) =>
+        observeBotReachability(deliveryBotId, id, state, "telegram-api"),
+    }),
+  );
   // Telegram retries are claimed before any handler can create a side effect.
   // Durable DB uniqueness remains the boundary across process restarts.
   bot.use(async (ctx, next) => {
-    if (isRepeatedUpdate(ctx.update.update_id)) return;
+    if (isRepeatedUpdate(ctx.update.update_id, ctx.me.id)) return;
     await next();
   });
 
@@ -703,30 +705,32 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
       const text = ctx.message.text ?? "";
       if (text.startsWith("/start")) {
         const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
-        const startKey = `${from.id}:${param ?? ""}`;
+        const startKey = `${ctx.me.id}:${from.id}:${param ?? ""}`;
         const firstStartForLink = !seenStarts.has(startKey);
         seenStarts.add(startKey);
         if (seenStarts.size > 10_000) seenStarts.delete(seenStarts.keys().next().value!);
         if (firstStartForLink) {
-          void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
-            if (newBotUser) {
-              void notifyAudienceEvent({
-                kind: "bot",
-                user: from,
-                botUsername: ctx.me.username,
-              }).catch(recordBotError);
-              void announceNewBotUser(from, param);
-              void offerUsernameMatch(from);
-            }
-            void recordTouch({ tgUserId: from.id }, param, "bot");
-          });
+          void trackTelegram(from, "bot_start", { startParam: param, botId: ctx.me.id }).then(
+            (newBotUser) => {
+              if (newBotUser) {
+                void notifyAudienceEvent({
+                  kind: "bot",
+                  user: from,
+                  botUsername: ctx.me.username,
+                }).catch(recordBotError);
+                void announceNewBotUser(from, param);
+                void offerUsernameMatch(from);
+              }
+              void recordTouch({ tgUserId: from.id }, param, "bot");
+            },
+          );
         }
       } else if (isGuestContent(ctx.message)) {
         // A user can write to the bot directly without pressing /start (for
         // example after finding it in Telegram search). Track that first
         // touch as a bot start too, so the manager gets the same durable new
         // user alert and a later /start cannot create a duplicate alert.
-        void trackTelegram(from, "bot_message").then((newBotUser) => {
+        void trackTelegram(from, "bot_message", { botId: ctx.me.id }).then((newBotUser) => {
           if (newBotUser) {
             void notifyAudienceEvent({
               kind: "bot",
@@ -761,8 +765,16 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     const upd = ctx.myChatMember;
     if (upd.chat.type !== "private" || isAdmin(upd.from.id)) return;
     const st = upd.new_chat_member.status;
-    if (st === "kicked") await trackTelegram(upd.from, "bot_blocked");
-    else if (st === "member") await trackTelegram(upd.from, "bot_unblocked");
+    if (st === "kicked")
+      await trackTelegram({ ...upd.from, id: upd.chat.id }, "bot_blocked", {
+        botId: ctx.me.id,
+        observedAt: new Date(upd.date * 1000),
+      });
+    else if (st === "member")
+      await trackTelegram({ ...upd.from, id: upd.chat.id }, "bot_unblocked", {
+        botId: ctx.me.id,
+        observedAt: new Date(upd.date * 1000),
+      });
   });
 
   // Personal data: any guest can see where to manage it and erase it.
@@ -1268,13 +1280,22 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   // «Ответить от бота» and when the mark goes away.
   bot.callbackQuery(/^lead:blk:([0-9a-f-]{36})$/, async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
-    const at = await leadGuestBlockedAt(ctx.match[1]);
+    const at = await leadGuestBlockedAt(ctx.match[1], ctx.me.id);
     await ctx.answerCallbackQuery({
       text: at
         ? guestBlockedAlert(at)
-        : "Гость снова получает сообщения бота: обновите карточку заявки.",
+        : "Подтверждённой блокировки этого бота нет. Кнопки ответа восстановлены.",
       show_alert: true,
     });
+    if (!at) {
+      const lead = await getLeadById(ctx.match[1]);
+      if (lead)
+        await ctx
+          .editMessageReplyMarkup({
+            reply_markup: leadKeyboard(lead.id, lead.status, clientChatUrl(lead)),
+          })
+          .catch(() => {});
+    }
   });
 
   // Lead status buttons attached to every new-inquiry notification.
@@ -1323,7 +1344,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
             status,
             clientChatUrl(lead),
             !!lead.tg_user_id,
-            !!(await leadGuestBlockedAt(id)),
+            !!(await leadGuestBlockedAt(id, ctx.me.id)),
           ),
         },
       );

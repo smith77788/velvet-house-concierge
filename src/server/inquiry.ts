@@ -33,7 +33,13 @@ import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brie
 import { allowDistributedRateLimit } from "./distributed-rate-limit";
 import { noteBotSend, vanishTimerOf } from "./vanish";
 import { quietBody } from "./quiet";
-import { isUnreachableDescription } from "@/lib/bot-reachability";
+import {
+  botBlockedAt,
+  ConfirmedBotBlock,
+  observeBotReachability,
+  observeDeliveryFailure,
+  primaryBotId,
+} from "./bot-reachability";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -350,6 +356,7 @@ export function leadKeyboard(
 async function sendMessage(chatId: number, text: string, replyMarkup?: unknown): Promise<void> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN not set");
+  if (await botBlockedAt(chatId)) throw new ConfirmedBotBlock();
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -369,13 +376,16 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
       description?: string;
       parameters?: { retry_after?: number };
     } | null;
-    throw new SendError(
+    const error = new SendError(
       `sendMessage to ${chatId} failed: HTTP ${res.status}`,
       res.status,
       body?.parameters?.retry_after,
       body?.description,
     );
+    await observeDeliveryFailure(primaryBotId(), chatId, error).catch(() => {});
+    throw error;
   }
+  await observeBotReachability(primaryBotId(), chatId, "active", "telegram-api").catch(() => {});
   if (vanishTimerOf(chatId)) {
     const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
     noteBotSend("sendMessage", chatId, body?.result);
@@ -518,14 +528,15 @@ export async function notifyClient(
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    if (e instanceof ConfirmedBotBlock) {
+      await logBotMessage(chatId, text, false);
+      return false;
+    }
     // 403 (the guest stopped the bot) and 400 (never started it) are the
     // guest's choice, not a server error: no retries and no owner alert.
     const status = e instanceof SendError ? e.status : undefined;
     if (status === 403 || status === 400) {
-      // These sends bypass the bot's own delivery watcher: mark the guest
-      // here, so reminders and SLA alerts about them stop.
-      if (e instanceof SendError && isUnreachableDescription(status, e.description))
-        await import("./broadcast").then((m) => m.markBotBlocked(chatId)).catch(() => {});
+      // sendMessage already recorded the exact per-bot Telegram result.
       await logBotMessage(chatId, text, false);
       return false;
     }

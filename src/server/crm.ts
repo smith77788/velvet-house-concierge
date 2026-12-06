@@ -381,6 +381,7 @@ export function ensureCrmSchema(): Promise<void> {
       await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS birthday DATE`;
       await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS revisit_for TIMESTAMPTZ`;
       await s`ALTER TABLE client_messages ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ`;
+      await s`ALTER TABLE client_messages ADD COLUMN IF NOT EXISTS bot_id BIGINT`;
       await s`ALTER TABLE client_tasks ADD COLUMN IF NOT EXISTS auto TEXT`;
       // Which profiles a client looked at, saved, asked about or was offered.
       await s`
@@ -612,7 +613,13 @@ const THROTTLE_HOURS: Partial<Record<TrackKind, number>> = {
 export async function trackTelegram(
   u: TgProfile,
   kind: TrackKind,
-  opts: { summary?: string; startParam?: string | null; source?: string } = {},
+  opts: {
+    summary?: string;
+    startParam?: string | null;
+    source?: string;
+    botId?: number;
+    observedAt?: Date;
+  } = {},
 ): Promise<boolean> {
   if (!dbAvailable()) return false;
   try {
@@ -626,7 +633,6 @@ export async function trackTelegram(
     if (kind === "bot_start" || kind === "bot_message") {
       const [first] = await s<{ id: string }[]>`UPDATE clients SET
           bot_started_at = now(),
-          bot_blocked_at = NULL,
           start_param = CASE WHEN ${kind} = 'bot_start'
             THEN COALESCE(start_param, ${opts.startParam || null})
             ELSE start_param END
@@ -636,13 +642,18 @@ export async function trackTelegram(
       // Not the first contact: the campaign that brought the person stays the
       // one of their first start (none for a direct message), so a later deep
       // link does not take credit for a guest who was already here.
-      if (!firstBotStart) await s`UPDATE clients SET bot_blocked_at = NULL WHERE id = ${id}`;
     } else if (kind === "app_open") {
       await s`UPDATE clients SET app_opens = app_opens + 1 WHERE id = ${id}`;
-    } else if (kind === "bot_blocked") {
-      await s`UPDATE clients SET bot_blocked_at = now() WHERE id = ${id}`;
-    } else if (kind === "bot_unblocked") {
-      await s`UPDATE clients SET bot_blocked_at = NULL WHERE id = ${id}`;
+    }
+    if (["bot_start", "bot_message", "bot_blocked", "bot_unblocked"].includes(kind)) {
+      const reach = await import("./bot-reachability");
+      await reach.observeBotReachability(
+        opts.botId ?? reach.primaryBotId(),
+        u.id,
+        kind === "bot_blocked" ? "blocked" : "active",
+        "telegram-update",
+        opts.observedAt,
+      );
     }
     const summary = opts.summary ?? EVENT_SUMMARY[kind];
     const gap = THROTTLE_HOURS[kind];

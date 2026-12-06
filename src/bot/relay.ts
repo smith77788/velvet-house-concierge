@@ -5,6 +5,8 @@ import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db";
 import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
 import { leadGuestBlockedAt } from "@/server/guest-reach";
+import { sendManagerReply, logReplyDelivery } from "@/server/bot-reachability";
+import { deliveryFailureText } from "@/lib/bot-reachability";
 import {
   ackedRecently,
   allowDirect,
@@ -668,6 +670,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const who = managerLabel(from);
     const info = describeMessage(ctx.message);
     let ok = true;
+    let deliveryError: unknown;
     let sentId: number | null = null;
     const guestChat = Number(client.tg_user_id);
     const markup = await replyKeyboardFor(
@@ -677,9 +680,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     );
     try {
       const sent = await withTimeout<any>(
-        ctx.api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
-          reply_markup: markup,
-        }),
+        sendManagerReply(ctx.me.id, guestChat, "manager_reply", client.id, () =>
+          ctx.api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
+            reply_markup: markup,
+          }),
+        ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "manager reply",
       );
@@ -687,6 +692,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       ok = false;
+      deliveryError = e;
       console.warn("[relay] reply to client failed:", (e as Error).message);
     }
     await storeMessage({
@@ -716,7 +722,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         info.text || `[${info.media}]`,
       );
     } else {
-      await ctx.reply("⚠️ Не доставлено: клиент остановил бота. Ответ сохранён в карточке.");
+      await ctx.reply(`⚠️ ${deliveryFailureText(deliveryError)}`);
     }
   });
 
@@ -743,6 +749,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId = await upsertTelegramClient(from, "бот");
       const inserted = await storeMessage({
         clientId,
+        botId: ctx.me.id,
         direction: "in",
         text: info.text,
         media: info.media,
@@ -939,9 +946,14 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     }
     const request = await openRequestOf(clientId);
     const text = CHOICE_FOR_MANAGER.ok + (request?.about ? ` (${request.about})` : "");
-    await storeMessage({ clientId, direction: "in", text, media: null, fileId: null }).catch((e) =>
-      console.error("[relay] storing guest choice failed:", e),
-    );
+    await storeMessage({
+      clientId,
+      botId: ctx.me.id,
+      direction: "in",
+      text,
+      media: null,
+      fileId: null,
+    }).catch((e) => console.error("[relay] storing guest choice failed:", e));
     const name = brief.display_name || ctx.from.first_name || "гость";
     const card =
       `💬 <b>${esc(name)}</b>` +
@@ -987,6 +999,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!clientId) return next();
     const stored = await storeMessage({
       clientId,
+      botId: ctx.me.id,
       direction: "in",
       text: `✏️ Исправлено: ${text}`,
       media: null,
@@ -1123,9 +1136,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     // An old card from before the guest blocked the bot: say so instead of
     // opening a reply that cannot be delivered.
-    const blockedAt = await leadGuestBlockedAt(ctx.match[1]);
-    if (blockedAt)
+    const blockedAt = await leadGuestBlockedAt(ctx.match[1], ctx.me.id);
+    if (blockedAt) {
+      logReplyDelivery(ctx.me.id, null, "lead_reply", false, "confirmed_block", ctx.match[1]);
       return ctx.answerCallbackQuery({ text: guestBlockedAlert(blockedAt), show_alert: true });
+    }
     const clientId = await leadClientId(ctx.match[1]).catch(() => null);
     if (!clientId)
       return ctx.answerCallbackQuery({
@@ -1289,9 +1304,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     // An old card from before the guest blocked the bot: say so instead of
     // opening a reply that cannot be delivered.
-    const blockedAt = await leadGuestBlockedAt(ctx.match[1]);
-    if (blockedAt)
+    const blockedAt = await leadGuestBlockedAt(ctx.match[1], ctx.me.id);
+    if (blockedAt) {
+      logReplyDelivery(ctx.me.id, null, "lead_quick_reply", false, "confirmed_block", ctx.match[1]);
       return ctx.answerCallbackQuery({ text: guestBlockedAlert(blockedAt), show_alert: true });
+    }
     const clientId = await leadClientId(ctx.match[1]).catch(() => null);
     if (!clientId)
       return ctx.answerCallbackQuery({
@@ -1314,6 +1331,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!template)
       return ctx.answerCallbackQuery({ text: "Шаблон изменился, откройте список заново." });
     const text = fillTemplate(template, await replyContext(clientId).catch(() => ({})));
+    let deliveryError: unknown;
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
@@ -1327,7 +1345,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     );
     try {
       const sent = await withTimeout<any>(
-        ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
+        sendManagerReply(ctx.me.id, guestChat, "quick_reply", clientId, () =>
+          ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
+        ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "quick reply",
       );
@@ -1335,6 +1355,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       console.warn("[relay] quick reply failed:", (e as Error).message);
+      deliveryError = e;
     }
     await storeMessage({
       clientId,
@@ -1346,7 +1367,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     if (sentId === null) {
       await ctx.answerCallbackQuery({
-        text: "Не доставлено: клиент остановил бота. Ответ сохранён в карточке.",
+        text: deliveryFailureText(deliveryError),
         show_alert: true,
       });
       return;

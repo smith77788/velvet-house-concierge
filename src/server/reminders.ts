@@ -10,6 +10,7 @@ import {
 } from "./inquiry";
 import { ensureCrmSchema, wantsStatusUpdates } from "./crm";
 import { leadGuestBlockedAt } from "./guest-reach";
+import { ensureBotReachability, primaryBotId } from "./bot-reachability";
 import { outreachBlocked } from "./outreach-guard";
 import { maybeSendCalendarCheck, maybeSendFadingModels, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
@@ -37,6 +38,7 @@ export function ensureReminderSchema(): Promise<void> {
     await ensureSchema();
     // Reminders look at the guest's card («заблокировал бота»).
     await ensureCrmSchema();
+    await ensureBotReachability();
     await sql()`
       CREATE TABLE IF NOT EXISTS lead_reminders (
         lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
@@ -308,9 +310,9 @@ const keyboard = async (l: DBLead) =>
  * is not written to.
  */
 const guestBlocked = (s: ReturnType<typeof sql>) => s`EXISTS (
-  SELECT 1 FROM clients gc
+  SELECT 1 FROM clients gc JOIN bot_chat_reachability br ON br.tg_user_id = gc.tg_user_id
   WHERE (gc.id = l.client_id OR (l.tg_user_id IS NOT NULL AND gc.tg_user_id = l.tg_user_id))
-    AND gc.bot_blocked_at IS NOT NULL)`;
+    AND br.bot_id = ${primaryBotId()} AND br.state = 'blocked')`;
 
 /** Only guests marked within this window get the one-time notice (no backlog after a deploy). */
 export const BLOCKED_NOTICE_HOURS = 48;
@@ -367,9 +369,10 @@ export async function runReminders(now = new Date()): Promise<number> {
     const due = await s<(DBLead & { blocked_at: Date })[]>`
       SELECT l.*, gc.bot_blocked_at AS blocked_at FROM leads l
       JOIN LATERAL (
-        SELECT c.bot_blocked_at FROM clients c
+        SELECT br.blocked_at AS bot_blocked_at FROM clients c
+        JOIN bot_chat_reachability br ON br.tg_user_id = c.tg_user_id
         WHERE (c.id = l.client_id OR (l.tg_user_id IS NOT NULL AND c.tg_user_id = l.tg_user_id))
-          AND c.bot_blocked_at IS NOT NULL
+          AND br.bot_id = ${primaryBotId()} AND br.state = 'blocked'
         LIMIT 1
       ) gc ON TRUE
       WHERE l.status IN ('new', 'in_progress')
