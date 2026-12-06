@@ -22,6 +22,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { renderBrandWatermark } from "../src/server/brand-watermark.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const CACHE = path.join(ROOT, ".cache/promo-src");
@@ -254,17 +255,8 @@ async function watermark(width, opacity) {
   let hit = markCache.get(cacheKey);
   if (!hit) {
     hit = (async () => {
-      const { data, info } = await sharp(LOCKUP)
-        .extract(MARK_CROP)
-        .resize({ width, kernel: "lanczos3" })
-        .ensureAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      // The lockup's soft glow would read as a grey haze over the photo: keep
-      // only the gold strokes, then make them see-through.
-      for (let i = 3; i < data.length; i += 4)
-        data[i] = data[i] < 110 ? 0 : Math.round(data[i] * opacity);
-      return sharp(data, { raw: info }).png().toBuffer();
+      const source = await sharp(LOCKUP).extract(MARK_CROP).png().toBuffer();
+      return renderBrandWatermark(sharp, source, width, opacity);
     })();
     markCache.set(cacheKey, hit);
   }

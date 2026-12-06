@@ -1,6 +1,7 @@
 import { loadSharp } from "./uploads";
 import { BRAND_LOGO_PNG_BASE64 } from "./brand-logo.data";
 import { BRAND_MARK_HQ_PNG_BASE64 } from "./brand-mark-hq.data";
+import { renderBrandWatermark } from "./brand-watermark.mjs";
 
 // Ready-made, on-brand promo posters for the agency's Telegram channels. Each
 // is a tall portrait image: a dark luxe ground, the real Trump Curves gold logo
@@ -346,17 +347,7 @@ function brandWatermark(sharp: Sharp, width: number, opacity: number): Promise<B
   if (!hit) {
     hit = (async () => {
       try {
-        // Alpha is scaled pixel by pixel: linear() on a lone alpha channel
-        // left the mark fully opaque. The soft glow is dropped so it doesn't
-        // read as a grey haze over the photo.
-        const { data, info } = await sharp(markPng)
-          .resize({ width, kernel: "lanczos3" })
-          .ensureAlpha()
-          .raw()
-          .toBuffer({ resolveWithObject: true });
-        for (let i = 3; i < data.length; i += 4)
-          data[i] = data[i] < 110 ? 0 : Math.round(data[i] * opacity);
-        return await sharp(data, { raw: info }).png().toBuffer();
+        return await renderBrandWatermark(sharp, markPng, width, opacity);
       } catch (e) {
         console.warn("[promo-card] watermark failed:", (e as Error).message);
         return null;

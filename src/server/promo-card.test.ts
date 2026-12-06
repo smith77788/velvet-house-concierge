@@ -47,7 +47,7 @@ describe("promo posters", () => {
     }
   });
 
-  it("brands a real photo into a poster with a quiet wordmark (no logo)", async () => {
+  it("brands a photo with a transparent gold mark and quiet footer", async () => {
     const sharp = await loadSharp();
     if (!sharp) return; // sharp unavailable in this environment
     // A stand-in "photo": a plain JPEG. The overlay must still produce a poster.
@@ -61,6 +61,10 @@ describe("promo posters", () => {
     expect(jpg![0]).toBe(0xff);
     expect(jpg![1]).toBe(0xd8);
     expect(jpg!.length).toBeGreaterThan(2_000);
+    if (OUT) {
+      await fs.mkdir(OUT, { recursive: true });
+      await fs.writeFile(path.join(OUT, "photo-poster.jpg"), jpg!);
+    }
   });
 
   it("exposes headline/sub/accent per poster, null for unknown", () => {
