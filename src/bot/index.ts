@@ -77,6 +77,7 @@ import { startScheduledPosts } from "./scheduled-posts-run";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
 import { registerMirror } from "./mirror";
+import { registerBotApi } from "./bot-apis";
 import { registerModelChat } from "./model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import {
@@ -642,6 +643,7 @@ export function startBot(): void {
 export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): UpdateScheduler {
   // Install on every bot, including mirrors. Never share a user's delivery state.
   const deliveryBotId = botIdFromToken(bot.token);
+  registerBotApi(deliveryBotId, bot.api, () => (bot.isInited() ? bot.botInfo.username : undefined));
   bot.api.config.use(
     deliveryStatus({
       onBlocked: (id) => observeBotReachability(deliveryBotId, id, "blocked", "telegram-api"),

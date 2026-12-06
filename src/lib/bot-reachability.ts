@@ -36,12 +36,13 @@ export function botIdFromToken(token?: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-export function deliveryFailureText(error: unknown): string {
+export function deliveryFailureText(error: unknown, botUsername?: string): string {
   const kind = deliveryFailureOf(error);
+  const bot = botUsername ? `@${botUsername}` : "этого бота";
   if (kind === "blocked")
-    return "Клиент заблокировал именно этого бота. Ответ сохранён в карточке.";
+    return `Клиент заблокировал ${bot}, других наших ботов не запускал. Ответ сохранён.`;
   if (kind === "chat_not_found")
-    return "У этого бота нет чата с клиентом. Это не блокировка. Попросите клиента запустить этого бота. Ответ сохранён.";
+    return `Не блокировка: клиент не нажимал «Старт» в ${bot} и не пишет другим нашим ботам. Попросите его запустить ${bot}. Ответ сохранён.`;
   if (kind === "deactivated")
     return "Аккаунт клиента удалён или деактивирован. Ответ сохранён в карточке.";
   if (kind === "temporary")

@@ -5,7 +5,8 @@ import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db";
 import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
 import { leadGuestBlockedAt } from "@/server/guest-reach";
-import { sendManagerReply, logReplyDelivery } from "@/server/bot-reachability";
+import { logReplyDelivery } from "@/server/bot-reachability";
+import { deliverToGuest, viaOtherBot } from "./guest-delivery";
 import { deliveryFailureText } from "@/lib/bot-reachability";
 import {
   ackedRecently,
@@ -678,18 +679,37 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await storedGuestLang(guestChat),
       managerLinkKeyboard(ctx.message, opts.webAppUrl),
     );
+    let viaUsername: string | undefined;
     try {
-      const sent = await withTimeout<any>(
-        sendManagerReply(ctx.me.id, guestChat, "manager_reply", client.id, () =>
-          ctx.api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
-            reply_markup: markup,
-          }),
+      // The manager's message lives in their chat with this bot, so another
+      // bot can only resend its text, never copy it.
+      const msgText: string | undefined = ctx.message.text;
+      const delivery = await withTimeout(
+        deliverToGuest<any>(
+          { id: ctx.me.id, api: ctx.api },
+          guestChat,
+          "manager_reply",
+          client.id,
+          (api, own) =>
+            own
+              ? () =>
+                  api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
+                    reply_markup: markup,
+                  })
+              : msgText
+                ? () =>
+                    api.sendMessage(guestChat, msgText, {
+                      entities: ctx.message.entities,
+                      reply_markup: markup,
+                    })
+                : null,
         ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "manager reply",
       );
-      sentId = sent.message_id;
-      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
+      sentId = delivery.sent.message_id;
+      viaUsername = viaOtherBot(delivery, ctx.me.id);
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       ok = false;
       deliveryError = e;
@@ -714,6 +734,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         TELEGRAM_CALL_TIMEOUT_MS,
         "reply reaction",
       ).catch(() => ctx.reply("✅ Отправлено клиенту."));
+      if (viaUsername)
+        await ctx
+          .reply(
+            `ℹ️ У этого бота нет чата с клиентом, поэтому ответ ушёл через @${viaUsername}: клиент общается там.`,
+          )
+          .catch(() => {});
       notifyOtherManagers(
         ctx.api,
         from.id,
@@ -722,7 +748,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         info.text || `[${info.media}]`,
       );
     } else {
-      await ctx.reply(`⚠️ ${deliveryFailureText(deliveryError)}`);
+      await ctx.reply(`⚠️ ${deliveryFailureText(deliveryError, ctx.me.username)}`);
     }
   });
 
@@ -1186,15 +1212,25 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
     );
+    let deliveryError: unknown;
+    let viaUsername: string | undefined;
     try {
-      const sent = await withTimeout<any>(
-        ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
+      const delivery = await withTimeout(
+        deliverToGuest<any>(
+          { id: ctx.me.id, api: ctx.api },
+          guestChat,
+          "ai_suggestion",
+          clientId,
+          (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
+        ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "ai suggestion send",
       );
-      sentId = sent.message_id;
-      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
+      sentId = delivery.sent.message_id;
+      viaUsername = viaOtherBot(delivery, ctx.me.id);
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
+      deliveryError = e;
       console.warn("[relay] ai suggestion send failed:", (e as Error).message);
     }
     await storeMessage({
@@ -1208,10 +1244,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     clearAnswering(clientId, ctx.from.id);
     if (sentId === null)
       return ctx.answerCallbackQuery({
-        text: "Не доставлено: клиент остановил бота.",
+        text: deliveryFailureText(deliveryError, ctx.me.username),
         show_alert: true,
       });
-    await ctx.answerCallbackQuery({ text: "✅ Отправлено клиенту" });
+    await ctx.answerCallbackQuery({
+      text: viaUsername ? `✅ Отправлено клиенту через @${viaUsername}` : "✅ Отправлено клиенту",
+    });
     await ctx
       .editMessageText(
         `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}`,
@@ -1343,16 +1381,22 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
     );
+    let viaUsername: string | undefined;
     try {
-      const sent = await withTimeout<any>(
-        sendManagerReply(ctx.me.id, guestChat, "quick_reply", clientId, () =>
-          ctx.api.sendMessage(guestChat, text, { reply_markup: markup }),
+      const delivery = await withTimeout(
+        deliverToGuest<any>(
+          { id: ctx.me.id, api: ctx.api },
+          guestChat,
+          "quick_reply",
+          clientId,
+          (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
         ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "quick reply",
       );
-      sentId = sent.message_id;
-      void moveChoices(ctx.api, guestChat, sentId, isChoices(markup));
+      sentId = delivery.sent.message_id;
+      viaUsername = viaOtherBot(delivery, ctx.me.id);
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       console.warn("[relay] quick reply failed:", (e as Error).message);
       deliveryError = e;
@@ -1367,13 +1411,15 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     if (sentId === null) {
       await ctx.answerCallbackQuery({
-        text: deliveryFailureText(deliveryError),
+        text: deliveryFailureText(deliveryError, ctx.me.username),
         show_alert: true,
       });
       return;
     }
     clearAnswering(clientId, ctx.from.id);
-    await ctx.answerCallbackQuery({ text: "✅ Отправлено клиенту" });
+    await ctx.answerCallbackQuery({
+      text: viaUsername ? `✅ Отправлено клиенту через @${viaUsername}` : "✅ Отправлено клиенту",
+    });
     const name = c.display_name || "без имени";
     await ctx
       .editMessageText(`✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}`, {

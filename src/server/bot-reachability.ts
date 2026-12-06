@@ -118,3 +118,17 @@ export async function sendManagerReply<T>(
     throw e;
   }
 }
+
+/**
+ * Other bots this guest has an open chat with (they started or wrote to it,
+ * or it delivered to them last time), the most recent first.
+ */
+export async function otherActiveBots(userId: number, exceptBotId: number): Promise<number[]> {
+  if (!dbAvailable() || userId <= 0) return [];
+  await ensureBotReachability();
+  const rows = await sql()<{ bot_id: string | number }[]>`
+    SELECT bot_id FROM bot_chat_reachability
+    WHERE tg_user_id = ${userId} AND bot_id <> ${exceptBotId} AND state = 'active'
+    ORDER BY observed_at DESC LIMIT 5`;
+  return rows.map((r) => Number(r.bot_id));
+}

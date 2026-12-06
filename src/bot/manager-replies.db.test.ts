@@ -39,6 +39,7 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
     reach = await import("@/server/bot-reachability");
     await reach.ensureBotReachability();
     const { registerRelay } = await import("./relay");
+    const { registerBotApi } = await import("./bot-apis");
     for (const id of [123, 456]) {
       const bot = new Bot(`${id}:fake`, {
         botInfo: { id, username: `test_${id}`, is_bot: true, first_name: "Test" } as never,
@@ -64,6 +65,7 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
         webAppUrl: "",
       });
       bots.set(id, bot);
+      registerBotApi(id, bot.api, () => `test_${id}`);
     }
   });
   beforeEach(() => {
@@ -160,9 +162,9 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
         expect(feedback()).toContain("заблокировал");
       });
       for (const [code, description, text] of [
-        [400, "Bad Request: chat not found", "Это не блокировка"],
+        [400, "Bad Request: chat not found", "Не блокировка"],
         [503, "Unavailable", "Временный сбой"],
-        [403, "Forbidden: bot was blocked by the user", "заблокировал именно этого бота"],
+        [403, "Forbidden: bot was blocked by the user", "Клиент заблокировал"],
       ] as const)
         it(`${botId}/${mode}: classifies ${code} and preserves unanswered status`, async () => {
           const f = await fixture();
@@ -181,6 +183,33 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
           expect(lead.status).toBe("new");
         });
     }
+
+  for (const mode of ["manual", "quick"] as const)
+    for (const [code, description] of [
+      [400, "Bad Request: chat not found"],
+      [403, "Forbidden: bot was blocked by the user"],
+    ] as const)
+      it(`${mode}: ${code} from the manager's bot goes through the bot the guest talks to`, async () => {
+        const f = await fixture();
+        await crm.trackTelegram(person(f.user), "bot_message", { botId: 456 });
+        errors.set(`123:${f.user}`, { error_code: code, description });
+        await reply(123, f, mode);
+        const sent = outgoing(f.user);
+        expect(sent.map((c) => c.bot)).toEqual([123, 456]);
+        expect(sent[1].method).toBe("sendMessage");
+        expect(feedback() + JSON.stringify(calls.map((c) => c.payload))).toContain("test_456");
+        const [out] =
+          await db.sql()`SELECT delivered FROM client_messages WHERE client_id = ${f.clientId} AND direction = 'out' ORDER BY id DESC`;
+        expect(out.delivered).toBe(true);
+      });
+
+  it("without another bot the guest talks to, chat not found names the bot", async () => {
+    const f = await fixture();
+    errors.set(`123:${f.user}`, { error_code: 400, description: "Bad Request: chat not found" });
+    await reply(123, f, "quick");
+    expect(outgoing(f.user)).toHaveLength(1);
+    expect(JSON.stringify(calls.map((c) => c.payload))).toContain("@test_123");
+  });
 
   it("an app open or another inquiry cannot clear a confirmed block; another bot cannot clear it either", async () => {
     const f = await fixture();

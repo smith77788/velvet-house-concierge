@@ -2,6 +2,7 @@ import { Bot, API_CONSTANTS, GrammyError } from "grammy";
 import { floodRetry } from "./flood-retry";
 import { configureHandlers } from "./index";
 import { recordBotError } from "./status";
+import { unregisterBotApi } from "./bot-apis";
 import { runsBackgroundWork } from "@/server/cluster-ipc";
 import { activeMirrorTokens, noteMirrorError } from "@/server/mirror";
 import { setMirrorTokens } from "@/server/mirror-tokens";
@@ -49,6 +50,7 @@ async function reconcile(): Promise<void> {
   for (const [botId, cur] of [...live]) {
     if (wanted.get(botId) !== cur.token) {
       live.delete(botId);
+      unregisterBotApi(botId);
       void cur.bot.stop().catch(() => {});
       console.log(`[mirror] stopped @${botId}`);
     }
@@ -85,12 +87,14 @@ async function launch(botId: number, token: string): Promise<void> {
       })
       .catch(async (e) => {
         live.delete(botId);
+        unregisterBotApi(botId);
         recordBotError(e);
         await noteMirrorError(botId, (e as Error).message ?? String(e)).catch(() => {});
         console.error(`[mirror] polling failed for @${botId}:`, (e as Error).message);
       });
   } catch (e) {
     live.delete(botId);
+    unregisterBotApi(botId);
     recordBotError(e);
     await noteMirrorError(botId, (e as Error).message ?? String(e)).catch(() => {});
     console.error(`[mirror] launch failed for @${botId}:`, (e as Error).message);
@@ -101,6 +105,7 @@ async function launch(botId: number, token: string): Promise<void> {
 export async function stopMirrors(): Promise<void> {
   stopping = true;
   const all = [...live.values()];
+  for (const id of live.keys()) unregisterBotApi(id);
   live.clear();
   await Promise.all(
     all.map((m) => (m.bot.isRunning() ? m.bot.stop().catch(() => {}) : Promise.resolve())),
