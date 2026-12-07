@@ -56,12 +56,20 @@ export async function observeBotReachability(
 
 export async function botBlockedAt(userId: number, botId = primaryBotId()): Promise<Date | null> {
   if (!dbAvailable() || !botId) return null;
-  await ensureBotReachability();
-  const [row] = await sql()<
-    { blocked_at: Date | null }[]
-  >`SELECT blocked_at FROM bot_chat_reachability
-    WHERE bot_id = ${botId} AND tg_user_id = ${userId} AND state = 'blocked'`;
-  return row?.blocked_at ?? null;
+  // Reachability is an optimisation for avoiding known-dead deliveries. A
+  // missing or temporarily unavailable optional table must not turn a
+  // Telegram send into a hard failure, so notifications fail open here.
+  try {
+    await ensureBotReachability();
+    const [row] = await sql()<
+      { blocked_at: Date | null }[]
+    >`SELECT blocked_at FROM bot_chat_reachability
+      WHERE bot_id = ${botId} AND tg_user_id = ${userId} AND state = 'blocked'`;
+    return row?.blocked_at ?? null;
+  } catch (e) {
+    console.warn("[reachability] block lookup skipped:", (e as Error).message);
+    return null;
+  }
 }
 
 export class ConfirmedBotBlock extends SendError {
