@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getCity } from "@/lib/cities";
+import { FRESH_DAYS } from "@/lib/freshness";
 import { canView, getAccess, type AccessScope, ALL_CITIES } from "./club";
 import { dbAvailable, ensureSchema, sql } from "./db";
 
@@ -108,6 +109,8 @@ export async function createCuratedCollection(input: {
   const available = await database<{ id: string }[]>`
     SELECT id::text FROM profiles
     WHERE id IN ${database(profileIds)} AND status = 'published'
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
     ORDER BY id`;
   const availableIds = available.map((profile) => profile.id);
   if (!availableIds.length) throw new Error("collection needs at least one published profile");
@@ -207,6 +210,8 @@ export async function getCuratedCollection(input: {
     FROM curated_collection_items i
     JOIN profiles p ON p.id = i.profile_id
     WHERE i.collection_id = ${row.id}::uuid AND p.status = 'published'
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()
     ORDER BY i.position ASC, p.name ASC`;
   return {
     ...summary,
