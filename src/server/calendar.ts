@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { addDays, CALENDAR_HORIZON_DAYS, inHorizon, todayKey } from "@/lib/calendar";
+import { FRESH_DAYS, isFreshProfile } from "@/lib/freshness";
 import { canView, getAccess, type AccessGrant } from "./club";
 
 // Availability calendar: the days a model is booked. Only the fact "busy" is
@@ -18,6 +19,8 @@ export type CalendarProfile = {
   private: boolean;
   city_slug: string;
   city_slugs?: string[];
+  /** Present on database rows; omitted by pure policy fixtures for compatibility. */
+  updated_at?: string | null;
 };
 
 /** Pure policy used by the database boundary and easy to regression-test. */
@@ -27,6 +30,7 @@ export function canViewCalendarForProfile(
   grants: AccessGrant[] = [],
 ): boolean {
   if (profile.status !== "published") return false;
+  if (profile.updated_at !== undefined && !isFreshProfile(profile.updated_at)) return false;
   if (!profile.private) return true;
   if (!viewer) return false;
   return !!viewer.admin || canView(grants, profile.city_slugs ?? [profile.city_slug]);
@@ -44,7 +48,7 @@ export async function canReadProfileCalendar(
   if (!dbAvailable() || !UUID_RE.test(profileId)) return false;
   await ensureSchema();
   const [profile] = await sql()<CalendarProfile[]>`
-    SELECT p.status, p.private, p.city_slug,
+    SELECT p.status, p.private, p.city_slug, p.updated_at,
       COALESCE(
         array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
         ARRAY[p.city_slug]
@@ -161,7 +165,7 @@ export async function getBusyProfilesOn(day: string, viewer?: CalendarViewer): P
   if (!dbAvailable() || !inHorizon(day, todayKey())) return [];
   await ensureCalendarSchema();
   const rows = await sql()<(CalendarProfile & { id: string })[]>`
-    SELECT p.id, p.status, p.private, p.city_slug,
+    SELECT p.id, p.status, p.private, p.city_slug, p.updated_at,
       COALESCE(
         array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
         ARRAY[p.city_slug]
@@ -207,10 +211,15 @@ export async function getDateDemand(
       SELECT to_char(b.day, 'YYYY-MM-DD') AS day, count(*)::int AS n
       FROM profile_busy_days b JOIN profiles p ON p.id = b.profile_id
       WHERE p.status = 'published' AND NOT p.private
+        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+        AND p.updated_at <= now()
         AND b.day >= ${today}::date AND b.day < ${end}::date
       GROUP BY b.day`,
     s<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM profiles WHERE status = 'published' AND NOT private`,
+      SELECT count(*)::int AS n FROM profiles
+      WHERE status = 'published' AND NOT private
+        AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+        AND updated_at <= now()`,
   ]);
   const req = new Map(leads.map((r) => [r.day, r.n]));
   const bus = new Map(busy.map((r) => [r.day, r.n]));

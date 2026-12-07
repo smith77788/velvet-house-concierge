@@ -9,6 +9,22 @@ describe("profile calendar access", () => {
     expect(canViewCalendarForProfile(open, undefined)).toBe(true);
   });
 
+  it("fails closed for stale or future-dated profile rows", () => {
+    const now = Date.parse("2026-10-12T12:00:00Z");
+    expect(
+      canViewCalendarForProfile(
+        { ...open, updated_at: new Date(now - 31 * 86_400_000).toISOString() },
+        undefined,
+      ),
+    ).toBe(false);
+    expect(
+      canViewCalendarForProfile(
+        { ...open, updated_at: new Date(now + 60_000).toISOString() },
+        undefined,
+      ),
+    ).toBe(false);
+  });
+
   it("hides drafts and closed calendars from anonymous users", () => {
     expect(canViewCalendarForProfile({ ...open, status: "draft" }, undefined)).toBe(false);
     expect(canViewCalendarForProfile(closed, undefined)).toBe(false);
