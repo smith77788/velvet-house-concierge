@@ -3,6 +3,7 @@ import { ensureCalendarSchema } from "./calendar";
 import { lastCityOf } from "./evening";
 import { habitFor, HABIT_WINDOW_DAYS, type Habit } from "@/lib/foresight";
 import { addDays, todayKey } from "@/lib/calendar";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // Storage for «Вечер заранее» (habit in src/lib/foresight.ts, bot side in
 // src/bot/evening.ts). Only guests who switched it on are ever written to,
@@ -95,6 +96,8 @@ export async function takeForesightOffers(
       const [p] = await sql()<{ id: string; name: string }[]>`
         SELECT p.id, p.name FROM profiles p
         WHERE p.id = ${habit.profileId} AND p.status = 'published' AND NOT p.private
+          AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+          AND p.updated_at <= now()
           AND NOT EXISTS (SELECT 1 FROM profile_busy_days b
             WHERE b.profile_id = p.id AND b.day = ${habit.day}::date)`;
       profile = p ?? null;

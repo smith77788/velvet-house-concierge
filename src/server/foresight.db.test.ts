@@ -14,6 +14,7 @@ describe.skipIf(!BASE)("evening ready the day before (real DB)", () => {
   let sql: typeof import("./db").sql;
   let fs: typeof import("./foresight");
   let diana = "";
+  let stale = "";
 
   beforeAll(async () => {
     process.env.DATABASE_URL = await freshDatabase(BASE!, "foresight");
@@ -38,6 +39,21 @@ describe.skipIf(!BASE)("evening ready the day before (real DB)", () => {
       city_slug: "moscow",
       status: "published",
     });
+    stale = await db.insertProfile({
+      name: "Старая",
+      age: 25,
+      languages: ["ru"],
+      interests: [],
+      short_intro: "",
+      bio: "",
+      height_cm: null,
+      availability: "available",
+      travel_available: false,
+      featured: false,
+      city_slug: "moscow",
+      status: "published",
+    });
+    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
     await fs.ensureForesightSchema();
     for (const id of [GUEST, OTHER])
       for (const day of ["2026-10-16", "2026-10-09"])
@@ -76,5 +92,12 @@ describe.skipIf(!BASE)("evening ready the day before (real DB)", () => {
     await fs.setForesight(GUEST, false);
     await sql()`UPDATE evening_foresight SET last_offered_day = NULL`;
     expect(await fs.takeForesightOffers(today)).toEqual([]);
+  });
+
+  it("does not attach a stale usual model", async () => {
+    await sql()`UPDATE leads SET profile_id = ${stale}, profile_name = 'Старая' WHERE tg_user_id = ${OTHER}`;
+    await fs.setForesight(OTHER, true, "ru");
+    const [offer] = await fs.takeForesightOffers(today);
+    expect(offer.profile).toBeNull();
   });
 });
