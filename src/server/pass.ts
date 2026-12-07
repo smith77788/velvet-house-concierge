@@ -7,6 +7,7 @@ import { notifyAdmins } from "./inquiry";
 import { identitiesBlocked } from "./outreach-guard";
 import { noteJob } from "./job-health";
 import { onStoplist } from "./client-stoplist";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // «Пропуск по списку» and «Премьера»: people of our chat who already agreed to
 // invitations get into the agency's other channels and groups by themselves,
@@ -604,9 +605,10 @@ async function cityChoices(): Promise<CityChoice[]> {
   // Cities with published public profiles first; the built-in order otherwise.
   const rows = await sql()<{ city_slug: string; n: number }[]>`
     SELECT city_slug, COUNT(*)::int AS n FROM profiles
-    WHERE status = 'published' AND NOT private GROUP BY city_slug ORDER BY n DESC`.catch(
-    () => [] as { city_slug: string; n: number }[],
-  );
+    WHERE status = 'published' AND NOT private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
+    GROUP BY city_slug ORDER BY n DESC`.catch(() => [] as { city_slug: string; n: number }[]);
   const order = new Map(rows.map((r, i) => [r.city_slug, i]));
   const live = CITIES.filter((c) => order.size === 0 || order.has(c.slug));
   live.sort((a, b) => (order.get(a.slug) ?? 99) - (order.get(b.slug) ?? 99));
