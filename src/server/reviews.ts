@@ -3,6 +3,7 @@ import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 import { quietBody } from "./quiet";
 import { autoMessageEnabled, autoTextOverride, refreshAutoTexts } from "./auto-messages";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // Verified guest reviews. Only a guest whose request was closed by the agency
 // is invited (in the bot chat they sent the request from), so every review
@@ -194,7 +195,10 @@ export async function liveProfileOf(
   if (!lead.profile_id || !dbAvailable()) return null;
   const [p] = await sql()<{ id: string; name: string }[]>`
     SELECT id::text, name FROM profiles
-    WHERE id = ${lead.profile_id} AND status = 'published' AND NOT private LIMIT 1`;
+    WHERE id = ${lead.profile_id} AND status = 'published' AND NOT private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
+    LIMIT 1`;
   return p ? { id: p.id, name: p.name || lead.profile_name || "" } : null;
 }
 
