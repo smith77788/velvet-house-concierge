@@ -15,6 +15,7 @@ import { outreachBlocked } from "./outreach-guard";
 import { maybeSendCalendarCheck, maybeSendFadingModels, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, isDayKey, todayKey } from "@/lib/calendar";
+import { FRESH_DAYS } from "@/lib/freshness";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
 
@@ -527,6 +528,8 @@ export async function runReminders(now = new Date()): Promise<number> {
     const due = await s<(DBLead & { live_profile: string | null })[]>`
       SELECT l.*, p.id AS live_profile FROM leads l
       LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
+        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+        AND p.updated_at <= now()
       WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL AND NOT ${guestBlocked(s)}
         AND COALESCE(l.outcome, 'done') = 'done'
         -- The date is free text: "2026-02-30" passes a plain digit pattern and
