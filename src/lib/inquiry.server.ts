@@ -66,6 +66,11 @@ export const submitInquiry = createServerFn({ method: "POST" })
     if (!(await allowSubmissionDistributed(user ? `tg:${user.id}` : `ip:${ip}`))) {
       return { ok: false, reason: "rate_limited" };
     }
+    if (dbAvailable() && inquiry.profileId && /^[0-9a-f-]{36}$/i.test(inquiry.profileId)) {
+      const profile = await getProfileById(inquiry.profileId).catch(() => null);
+      if (!profile || profile.status !== "published" || !isFreshProfile(profile.updated_at))
+        return { ok: false, reason: "undeliverable" };
+    }
     // The managers see the profile's real name, not whatever the page sent.
     inquiry.profileName = await canonicalProfileName(inquiry.profileId, inquiry.profileName);
 
