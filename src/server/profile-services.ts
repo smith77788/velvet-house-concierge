@@ -339,6 +339,7 @@ export async function addCustomProfileService(
   if (description.length > 500) throw new Error("Описание услуги длиннее 500 символов");
   if (command.profileId && !PROFILE_ID.test(command.profileId))
     throw new Error("Анкета не найдена");
+  if (!command.forAll && !command.profileId) throw new Error("Анкета не найдена");
   if (!dbAvailable()) throw new Error("База данных не подключена: услугу некуда сохранить");
   await ensureProfileServicesSchema();
   const catalog = await listProfileServiceCatalog();

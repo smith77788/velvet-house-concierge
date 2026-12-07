@@ -156,6 +156,14 @@ describe.skipIf(!BASE)("profile services database workflow", () => {
       expect(effective.get(id)?.some((s) => s.slug === shared.slug)).toBe(true);
   });
 
+  it("rejects a profile-only service without a target profile", async () => {
+    await expect(
+      services.addCustomProfileService({ title: "Без анкеты", forAll: false }),
+    ).rejects.toThrow("Анкета не найдена");
+    const catalog = await services.listProfileServiceCatalog();
+    expect(catalog.some((service) => service.title.ru === "Без анкеты")).toBe(false);
+  });
+
   it("renames, reformats, reorders and deletes a shared service", async () => {
     const created = await services.addCustomProfileService({ title: "Караоке", forAll: true });
     const renamed = await services.updateProfileServiceCatalogEntry(created.slug, {
