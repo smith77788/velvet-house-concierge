@@ -16,6 +16,7 @@ import {
 } from "./availability-integrity";
 import { getCity } from "@/lib/cities";
 import { addDays, isDayKey } from "@/lib/calendar";
+import { FRESH_DAYS } from "@/lib/freshness";
 import {
   planMultiCityItinerary,
   type MultiCityPlannerInput,
@@ -1015,8 +1016,13 @@ export async function createRequestRoom(
       : null;
   const [profile] = profileId
     ? await sql()<{ id: string; name: string | null }[]>`
-        SELECT id, name FROM profiles WHERE id = ${profileId}::uuid LIMIT 1`
+        SELECT id, name FROM profiles
+        WHERE id = ${profileId}::uuid AND status = 'published'
+          AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+          AND updated_at <= now()
+        LIMIT 1`
     : [];
+  if (profileId && !profile) fail("NOT_FOUND");
   const linkedProfileId = profile?.id ?? null;
   // The page sends the profile name; when it points at a real profile the
   // stored name wins, so managers never see a name the guest typed in.

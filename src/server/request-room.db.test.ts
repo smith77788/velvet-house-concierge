@@ -52,6 +52,21 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
     ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
   });
 
+  it("rejects a room tied to a stale profile", async () => {
+    const [stale] = await sql()<
+      { id: string }[]
+    >`INSERT INTO profiles (name, city_slug, status, updated_at)
+       VALUES ('Stale room profile', 'dubai', 'published', now() - interval '31 days')
+       RETURNING id`;
+    await expect(
+      rooms.createRequestRoom(
+        509,
+        { ...snapshot, profileId: stale.id, profileName: "Stale room profile" },
+        "room-db-stale-profile-1",
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("rejects an owner reading another actor's room", async () => {
     const created = await rooms.createRequestRoom(502, snapshot, "room-db-owner-1");
     await expect(
