@@ -3,6 +3,7 @@ import { adminIds } from "./telegram-auth";
 import { ensureWelcomeSchema } from "./welcome";
 import { ensureAlertSchema, type AlertProfile } from "./profile-alerts";
 import { outreachBlocked } from "./outreach-guard";
+import { FRESH_DAYS as PROFILE_FRESH_DAYS } from "@/lib/freshness";
 
 // Win-back: someone who opened the bot weeks ago, looked, never sent a request
 // and never came back is written to once, and only when the catalogue really
@@ -62,6 +63,8 @@ export async function takeDueWinbacks(limit = 30): Promise<DueWinback[]> {
       (SELECT COUNT(*)::int FROM profiles p
         WHERE p.status = 'published' AND NOT p.private
           AND p.created_at > c.last_seen_at
+          AND p.updated_at > now() - ${PROFILE_FRESH_DAYS}::int * interval '1 day'
+          AND p.updated_at <= now()
           AND (c.city = '' OR p.city_slug = c.city)
           AND EXISTS (SELECT 1 FROM photos ph WHERE ph.profile_id = p.id)) AS new_count
     FROM clients c
@@ -93,6 +96,8 @@ export async function takeDueWinbacks(limit = 30): Promise<DueWinback[]> {
     const profiles = await s<AlertProfile[]>`
       SELECT p.id, p.name, p.age, p.city_slug FROM profiles p
       WHERE p.status = 'published' AND NOT p.private
+        AND p.updated_at > now() - ${PROFILE_FRESH_DAYS}::int * interval '1 day'
+        AND p.updated_at <= now()
         AND (${city} = '' OR p.city_slug = ${city})
         AND EXISTS (SELECT 1 FROM photos ph WHERE ph.profile_id = p.id)
       ORDER BY p.created_at DESC
