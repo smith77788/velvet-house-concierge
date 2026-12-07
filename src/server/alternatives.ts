@@ -3,6 +3,7 @@ import { dbAvailable, sql } from "./db";
 import { ensureCalendarSchema } from "./calendar";
 import { webAppUrl } from "./webapp-url";
 import { formatDay, isDayKey } from "@/lib/calendar";
+import { FRESH_DAYS } from "@/lib/freshness";
 import { priceGuideOf, priceGuideShort } from "@/lib/price-guide";
 
 // A request for a model who is booked that day (or away) is the request most
@@ -64,6 +65,8 @@ export async function requestedProfileState(
     FROM profiles p
     WHERE p.id <> ${profileId}
       AND p.status = 'published' AND NOT p.private
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()
       AND p.availability <> 'unavailable'
       AND (p.city_slug IN (SELECT city_slug FROM wanted) OR EXISTS (
         SELECT 1 FROM profile_locations pl

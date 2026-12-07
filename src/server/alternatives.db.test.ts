@@ -57,6 +57,8 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
     await profile("Ева", { availability: "unavailable" });
     await profile("Жанна", { private: true });
     await profile("Зоя", { status: "draft" });
+    const stale = await profile("Старая анкета");
+    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
 
     const state = await alt.requestedProfileState(wanted, day);
     expect(state?.reason).toBe("busy");
