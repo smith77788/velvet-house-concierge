@@ -59,12 +59,15 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
       private: true,
       status: "draft",
     });
+    const stale = await profile({ name: "Устаревшая" });
+    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
 
     const pub = (await db.listProfiles({ onlyPublished: true })).map((p) => p.id);
     expect(pub).toContain(open);
     expect(pub).not.toContain(closed);
     expect(pub).not.toContain(draft);
     expect(pub).not.toContain(closedDraft);
+    expect(pub).not.toContain(stale);
 
     const priv = (await db.listPrivateProfiles()).map((p) => p.id);
     expect(priv).toEqual([closed]);

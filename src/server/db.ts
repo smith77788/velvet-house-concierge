@@ -5,6 +5,7 @@ import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/prof
 import type { Availability } from "@/lib/cities";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 import { normalizeConciergeBrief } from "@/lib/concierge-brief";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -405,14 +406,19 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
   const s = sql();
   await ensureSchema();
   // "Published" means the public catalogue: closed (private) profiles never
-  // reach the website, its API or the sitemap.
+  // reach the website, its API or the sitemap. A public profile also needs a
+  // recent review: stale or future-dated rows are fail-closed here so every
+  // bot and web catalogue consumer shares the same freshness boundary.
   // The published list feeds every catalogue page and bot screen: the raw
   // import post (source_payload, up to 20 KB a profile) is never shown there,
   // so it is not read. The later NULL column wins over the one in *.
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
         SELECT *, NULL::jsonb AS source_payload
-        FROM profiles WHERE status = 'published' AND NOT private
+        FROM profiles
+        WHERE status = 'published' AND NOT private
+          AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+          AND updated_at <= now()
         ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
                  CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
                  featured DESC, created_at DESC`
@@ -425,7 +431,10 @@ export async function listPrivateProfiles(): Promise<DBProfile[]> {
   const s = sql();
   await ensureSchema();
   const rows = await s<DBProfile[]>`
-    SELECT * FROM profiles WHERE status = 'published' AND private
+    SELECT * FROM profiles
+    WHERE status = 'published' AND private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
     ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
              CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
              featured DESC, created_at DESC`;
