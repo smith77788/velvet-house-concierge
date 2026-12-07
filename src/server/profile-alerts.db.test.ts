@@ -56,6 +56,8 @@ describe.skipIf(!BASE)("profile alerts (real DB)", () => {
 
     await profile("Anna", "moscow");
     await profile("Dina", "dubai");
+    const stale = await profile("Stale", "moscow");
+    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
     await profile("NoPhoto", "moscow", { photo: false });
     await profile("Closed", "moscow", { private: true });
     expect(await names()).toEqual({ 1: ["Anna"], 2: ["Anna", "Dina"] });

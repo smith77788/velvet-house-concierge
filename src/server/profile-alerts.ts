@@ -1,6 +1,7 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureCrmSchema } from "./crm";
 import { outreachBlocked } from "./outreach-guard";
+import { FRESH_DAYS as PROFILE_FRESH_DAYS } from "@/lib/freshness";
 
 // "New profiles" alerts: a guest who asks for it gets a short note when new
 // profiles appear in their city, at most once every GAP_DAYS days, with up to
@@ -118,6 +119,8 @@ export async function takeDueAlerts(limit = 100): Promise<DueAlert[]> {
         WHERE a.tg_user_id = ${s.tg_user_id}
           AND p.status = 'published' AND NOT p.private
           AND p.created_at > GREATEST(a.created_at, now() - make_interval(days => ${FRESH_DAYS}))
+          AND p.updated_at > now() - ${PROFILE_FRESH_DAYS}::int * interval '1 day'
+          AND p.updated_at <= now()
           AND (a.city = '' OR p.city_slug = a.city)
           AND EXISTS (SELECT 1 FROM photos ph WHERE ph.profile_id = p.id)
           AND NOT EXISTS (SELECT 1 FROM profile_alerts_sent x
