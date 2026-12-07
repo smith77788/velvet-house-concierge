@@ -154,4 +154,20 @@ describe.skipIf(!BASE)("request form submission (real DB)", () => {
     const card = sent.find((m) => m.chat_id === 999)!;
     expect(card.text).toContain("сайт · Узнать стоимость");
   });
+
+  it("refuses a price request for a stale profile link", async () => {
+    const { signSession } = await import("./client-session");
+    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${profileId}`;
+    site.cookie = signSession({ id: 6161, first_name: "Stale", username: "stale" })!;
+    try {
+      expect(
+        await fns.requestPrice({
+          data: { initData: "", profileId, profileName: "Anna", city: "", locale: "en" },
+        }),
+      ).toEqual({ ok: false, reason: "undeliverable" });
+    } finally {
+      site.cookie = undefined;
+      await sql()`UPDATE profiles SET updated_at = now() WHERE id = ${profileId}`;
+    }
+  });
 });

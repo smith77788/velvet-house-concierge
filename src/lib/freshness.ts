@@ -12,6 +12,15 @@ export function daysSince(iso: string | null | undefined, now = Date.now()): num
   return Math.floor((now - t) / 86_400_000);
 }
 
+/** Strict server-side gate for actions that target a published profile. */
+export function isFreshProfile(updatedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!updatedAt) return false;
+  const timestamp = Date.parse(updatedAt);
+  return (
+    Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= FRESH_DAYS * 86_400_000
+  );
+}
+
 export function freshnessLabel(
   iso: string | null | undefined,
   locale = "ru",

@@ -17,6 +17,7 @@ import { canView, getAccess } from "@/server/club";
 import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 import { buildRequestReceipt } from "@/server/request-receipt";
+import { isFreshProfile } from "./freshness";
 
 export type SubmitInquiryResult =
   /**
@@ -184,7 +185,8 @@ export const requestPrice = createServerFn({ method: "POST" })
     if (dbAvailable()) {
       if (!/^[0-9a-f-]{36}$/i.test(data.profileId)) return { ok: false, reason: "undeliverable" };
       profile = await getProfileById(data.profileId);
-      if (!profile || profile.status !== "published") return { ok: false, reason: "undeliverable" };
+      if (!profile || profile.status !== "published" || !isFreshProfile(profile.updated_at))
+        return { ok: false, reason: "undeliverable" };
       if (profile.private && !isAdminUser(user)) {
         const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean);
         const citySlugs = [...new Set(locations?.length ? locations : [profile.city_slug])];
