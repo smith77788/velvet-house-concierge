@@ -6,6 +6,7 @@ import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
 import { noteBotSend } from "./vanish";
 import { quietBody } from "./quiet";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // The "smart" layer of the client base: what a client likes (from what they
 // viewed, saved and asked about), personal selections a manager sends through
@@ -136,7 +137,10 @@ async function profilesLite(ids?: string[]): Promise<ProfileLite[]> {
       p.availability, p.private, p.featured,
       (SELECT file_name FROM photos ph WHERE ph.profile_id = p.id ORDER BY sort_order LIMIT 1) AS cover
     FROM profiles p
-    WHERE p.status = 'published' ${ids ? s`AND p.id IN ${s(ids)}` : s``}`;
+    WHERE p.status = 'published'
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()
+      ${ids ? s`AND p.id IN ${s(ids)}` : s``}`;
 }
 
 export async function tasteOf(clientId: string): Promise<Taste> {

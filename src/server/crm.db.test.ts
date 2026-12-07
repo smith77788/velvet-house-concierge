@@ -260,6 +260,8 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const seen = await mk("Анна", "dubai", 24);
     const close = await mk("Вера", "dubai", 25);
     const far = await mk("Галя", "moscow", 39);
+    const stale = await mk("Старая", "dubai", 26);
+    await s`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
     const u = { id: 303, first_name: "Олег" };
     await plus.recordInterest(u, seen, "view");
     await plus.recordInterest(u, seen, "view"); // counted once per hour
@@ -267,6 +269,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const { taste, items } = await plus.recommendFor(clientId);
     expect(taste.signals).toBe(1);
     expect(items.map((i) => i.id)).not.toContain(seen);
+    expect(items.map((i) => i.id)).not.toContain(stale);
     expect(items[0].id).toBe(close);
     expect(items.map((i) => i.id)).toContain(far);
 
