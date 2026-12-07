@@ -42,7 +42,11 @@ export async function requestedProfileState(
       (${day}::date IS NOT NULL AND EXISTS (
         SELECT 1 FROM profile_busy_days b WHERE b.profile_id = p.id AND b.day = ${day}::date
       )) AS busy
-    FROM profiles p WHERE p.id = ${profileId}`;
+    FROM profiles p
+    WHERE p.id = ${profileId}
+      AND p.status = 'published' AND NOT p.private
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()`;
   if (!p) return null;
   const reason = p.busy ? "busy" : p.availability === "unavailable" ? "unavailable" : null;
   if (!reason) return null;

@@ -70,6 +70,10 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
 
     // Free on another day: nothing to add.
     expect(await alt.requestedProfileState(wanted, addDays(day, 1))).toBeNull();
+
+    // A stale requested profile must not produce a rebook or alternative link.
+    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${wanted}`;
+    expect(await alt.requestedProfileState(wanted, day)).toBeNull();
   });
 
   it("flags an away profile even without a date and handles no free match", async () => {
