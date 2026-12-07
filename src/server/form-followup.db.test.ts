@@ -69,5 +69,16 @@ describe.skipIf(!BASE)("form follow-up (real DB)", () => {
     await f.noteFormOpen(10, pid);
     await opened(10, 3);
     expect(await due()).toEqual([]);
+
+    // A stale profile falls back to the general contact flow, never a dead booking URL.
+    await f.noteFormOpen(16, pid);
+    await opened(16, 3);
+    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${pid}`;
+    expect(await f.takeDueFollowups()).toContainEqual({
+      userId: 16,
+      profileId: null,
+      profileName: null,
+      locale: null,
+    });
   });
 });

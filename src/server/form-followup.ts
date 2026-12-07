@@ -2,6 +2,7 @@ import { dbAvailable, sql } from "./db";
 import { adminIds } from "./telegram-auth";
 import { ensureWelcomeSchema } from "./welcome";
 import { outreachBlocked } from "./outreach-guard";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // A Telegram guest who opened the request form and left without sending it
 // gets one gentle note in the bot a couple of hours later: the profile they
@@ -90,7 +91,9 @@ export async function takeDueFollowups(limit = 50): Promise<DueFollowup[]> {
     WHERE f.tg_user_id = due.tg_user_id
     RETURNING f.tg_user_id, f.profile_id,
       (SELECT p.name FROM profiles p
-        WHERE p.id = f.profile_id AND p.status = 'published') AS name,
+        WHERE p.id = f.profile_id AND p.status = 'published' AND NOT p.private
+          AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+          AND p.updated_at <= now()) AS name,
       (SELECT COALESCE(c.locale, c.language_code) FROM clients c
         WHERE c.tg_user_id = f.tg_user_id LIMIT 1) AS locale`
   ).map((r) => ({
