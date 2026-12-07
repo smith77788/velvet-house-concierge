@@ -26,6 +26,8 @@ import { CITIES, getCity, LANGUAGES, languageLabel } from "@/lib/cities";
 import { useCatalog } from "@/lib/useCatalog";
 import { profileMatchesCity } from "@/lib/profile-locations";
 import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
+import { quickDates } from "@/lib/quick-dates";
+import { todayKey } from "@/lib/calendar";
 import type { MultiCityPlannerInput, MultiCityPlannerResult } from "@/server/multi-city-planner";
 import type { RequestRoomState, RequestRoomView } from "@/server/request-room";
 import type {
@@ -49,6 +51,9 @@ const COPY = {
     profileName: "Имя анкеты",
     city: "Город",
     date: "Желаемая дата",
+    today: "Сегодня",
+    tomorrow: "Завтра",
+    saturday: "В субботу",
     duration: "Продолжительность",
     language: "Язык",
     notes: "Пожелания",
@@ -155,6 +160,9 @@ const COPY = {
     profileName: "Profile name",
     city: "City",
     date: "Requested date",
+    today: "Today",
+    tomorrow: "Tomorrow",
+    saturday: "Saturday",
     duration: "Duration",
     language: "Language",
     notes: "Notes",
@@ -260,6 +268,9 @@ const COPY = {
     profileName: "اسم الملف",
     city: "المدينة",
     date: "التاريخ المطلوب",
+    today: "اليوم",
+    tomorrow: "غدًا",
+    saturday: "السبت",
     duration: "المدة",
     language: "اللغة",
     notes: "ملاحظات",
@@ -727,19 +738,26 @@ export function RequestRoomEntry() {
               />
             )}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div>
             <Field
               label={T.date}
               type="date"
+              min={todayKey()}
               value={form.date}
               onChange={(v) => setForm({ ...form, date: v })}
             />
-            <Field
-              label={T.duration}
-              value={form.duration}
-              onChange={(v) => setForm({ ...form, duration: v })}
+            {/* The usual answers are today, tomorrow or the coming weekend. */}
+            <QuickPick
+              value={form.date}
+              options={quickDates(T)}
+              onPick={(date) => setForm({ ...form, date: form.date === date ? "" : date })}
             />
           </div>
+          <Field
+            label={T.duration}
+            value={form.duration}
+            onChange={(v) => setForm({ ...form, duration: v })}
+          />
           {/* Common answers one tap away; stored in Russian for the managers. */}
           <QuickPick
             value={form.duration}
@@ -1857,11 +1875,13 @@ function Field({
   required = false,
   dark = false,
   inputMode,
+  min,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  min?: string;
   required?: boolean;
   dark?: boolean;
   inputMode?: "numeric" | "text";
@@ -1874,6 +1894,7 @@ function Field({
         type={type}
         required={required}
         inputMode={inputMode}
+        min={min}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />

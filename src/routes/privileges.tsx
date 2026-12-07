@@ -55,30 +55,33 @@ function PrivilegesPage() {
 
       {me && <MyStatus state={me.state} link={me.link} ladder={ladder} />}
 
-      {!me && !isLoading && data && (
-        <section className="container-page mb-12">
-          {data.me.ok === false && data.me.reason === "unavailable" && inTelegram ? (
-            <p className="text-ink-muted">{t("priv.unavailable")}</p>
-          ) : (
-            data.bot && (
-              <a
-                href={`https://t.me/${data.bot}?start=bonus`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => {
-                  haptic.tap();
-                  // Inside Telegram a t.me link must go through openTelegramLink.
-                  e.preventDefault();
-                  openExternal(e.currentTarget.href);
-                }}
-                className="btn-primary"
-              >
-                {t("priv.openTg")}
-              </a>
-            )
-          )}
-        </section>
-      )}
+      {!me &&
+        !isLoading &&
+        data &&
+        ((data.me.ok === false && data.me.reason === "unavailable" && inTelegram) || data.bot) && (
+          <section className="container-page mb-12">
+            {data.me.ok === false && data.me.reason === "unavailable" && inTelegram ? (
+              <p className="text-ink-muted">{t("priv.unavailable")}</p>
+            ) : (
+              data.bot && (
+                <a
+                  href={`https://t.me/${data.bot}?start=bonus`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    haptic.tap();
+                    // Inside Telegram a t.me link must go through openTelegramLink.
+                    e.preventDefault();
+                    openExternal(e.currentTarget.href);
+                  }}
+                  className="btn-primary"
+                >
+                  {t("priv.openTg")}
+                </a>
+              )
+            )}
+          </section>
+        )}
 
       {ladder.length > 0 && (
         <section className="container-page" aria-labelledby="priv-ladder">
@@ -100,7 +103,10 @@ function PrivilegesPage() {
                   <p className="mt-2 text-[0.8125rem] text-ink-muted">
                     {l.min === 0
                       ? t("priv.start")
-                      : `${t("priv.from")} ${l.min} · ${t("priv.points")}`}
+                      : t(isOne(l.min, locale) ? "priv.fromOne" : "priv.fromMany").replace(
+                          "{n}",
+                          String(l.min),
+                        )}
                   </p>
                   <p className="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">{l.perks}</p>
                 </li>
@@ -116,6 +122,12 @@ function PrivilegesPage() {
       <MoreLinks />
     </>
   );
+}
+
+/** Singular noun form after "from N": 1, 21, 31… in Russian, 1 elsewhere. */
+function isOne(n: number, locale: string): boolean {
+  if (locale === "ru") return n % 10 === 1 && n % 100 !== 11;
+  return n === 1;
 }
 
 function MyStatus({

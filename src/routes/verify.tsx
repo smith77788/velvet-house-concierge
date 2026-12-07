@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -46,9 +46,11 @@ function VerifyPage() {
   const [result, setResult] = useState<VerifyResult | "error" | null>(null);
   const [checked, setChecked] = useState("");
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const v = value.trim();
+  const resultRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const run = async (raw: string) => {
+    const v = raw.trim();
     if (!v || busy) return;
     setBusy(true);
     try {
@@ -62,7 +64,24 @@ function VerifyPage() {
     } finally {
       setBusy(false);
     }
+    // On a phone the keyboard covers the verdict: close it and bring the card up.
+    if (window.matchMedia("(pointer: coarse)").matches) inputRef.current?.blur();
+    requestAnimationFrame(() =>
+      resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+    );
   };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(value);
+  };
+  // A link like /verify?q=@name (from the bot or a guest) checks straight away.
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoRan.current || !q?.trim()) return;
+    autoRan.current = true;
+    void run(q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
 
   return (
     <>
@@ -80,6 +99,7 @@ function VerifyPage() {
             </label>
             <input
               id="verify-input"
+              ref={inputRef}
               value={value}
               onChange={(e) => {
                 setValue(e.target.value);
@@ -90,6 +110,7 @@ function VerifyPage() {
               autoCapitalize="off"
               spellCheck={false}
               inputMode="text"
+              enterKeyHint="search"
               placeholder={T.placeholder}
               className="inq-input"
             />
@@ -101,7 +122,7 @@ function VerifyPage() {
               {busy ? T.checking : T.check}
             </button>
 
-            <div aria-live="polite">
+            <div aria-live="polite" ref={resultRef} className="scroll-mb-24">
               {result && <ResultCard result={result} value={checked} T={T} />}
             </div>
           </form>

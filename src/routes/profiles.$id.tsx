@@ -56,7 +56,7 @@ import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
 import { presenceProfile } from "@/lib/presence";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { formatDay, isDayKey, nextFreeDay, todayKey } from "@/lib/calendar";
+import { formatDay, isDayKey, nextFreeDay, todayKey, urgencyOf } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { ownerKindLabel } from "@/lib/owner-kind";
@@ -226,7 +226,13 @@ function ProfileDetail() {
   useEffect(() => {
     if (date && busy.has(date)) setDate(null);
   }, [busy, date]);
-  const dateLabel = date ? formatDay(date, locale, true) : undefined;
+  // "today, 7 December" reads faster than a weekday the guest has to place.
+  const dayLabel = (day: string) => {
+    const soon = urgencyOf(day, todayKey());
+    const d = formatDay(day, locale, !soon);
+    return soon ? `${t(soon === "today" ? "cal.today" : "cal.tomorrow")}, ${d}` : d;
+  };
+  const dateLabel = date ? dayLabel(date) : undefined;
 
   const openDraft = () => {
     if (!profile) return;
@@ -237,7 +243,8 @@ function ProfileDetail() {
         name: profile.name,
         age: profile.age,
         city: getCity(profile.citySlug)?.[locale === "ru" ? "ru" : "en"],
-        date: dateLabel,
+        // Absolute: the manager may read it on another day.
+        date: date ? formatDay(date, locale, true) : undefined,
         url: `${window.location.origin}/profiles/${profile.id}`,
       }),
     );
@@ -729,7 +736,7 @@ function ProfileDetail() {
                         {date
                           ? dateLabel
                           : firstFree
-                            ? `${t("cal.nextFree")}: ${formatDay(firstFree, locale, true)}`
+                            ? `${t("cal.nextFree")}: ${dayLabel(firstFree)}`
                             : t("cal.lede")}
                       </span>
                     </span>
@@ -774,7 +781,7 @@ function ProfileDetail() {
                       ) : firstFree ? (
                         <span className="text-ink-muted">
                           {t("cal.nextFree")}:{" "}
-                          <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                          <span className="text-ink">{dayLabel(firstFree)}</span>
                         </span>
                       ) : null}
                     </div>
