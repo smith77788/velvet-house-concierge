@@ -18,6 +18,7 @@ import { storedGuestLang } from "./guest-lang";
 import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
 import { welcomeEnabled } from "@/server/welcome";
 import { isUnreachableError } from "./delivery-status";
+import { isFreshProfile } from "@/lib/freshness";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
 export const NEW_USER_HELLO = {
@@ -85,7 +86,9 @@ async function sharedProfileName(startParam: string | null | undefined): Promise
   const shared = PROFILE_START_RE.exec(startParam ?? "");
   if (!shared || !dbAvailable()) return null;
   const p = await getProfileById(shared[2].toLowerCase()).catch(() => null);
-  return p?.name ?? null;
+  return p && p.status === "published" && !p.private && isFreshProfile(p.updated_at)
+    ? p.name
+    : null;
 }
 
 /** A newcomer's card with the full set of management buttons. */
