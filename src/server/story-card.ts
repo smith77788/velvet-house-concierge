@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { dbAvailable, sql } from "./db";
 import { UPLOAD_DIR, loadSharp, safeStoredName } from "./uploads";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // Story picture for a model's profile (/story/<profile id>.jpg): the cover
 // photo as a 1080×1920 JPEG, the shape and format Telegram stories take, with
@@ -23,6 +24,8 @@ async function coverOf(profileId: string): Promise<string | null> {
     SELECT ph.file_name FROM profiles p
     JOIN photos ph ON ph.profile_id = p.id
     WHERE p.id = ${profileId} AND p.status = 'published' AND NOT p.private
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()
     ORDER BY ph.sort_order ASC LIMIT 1`;
   return row ? safeStoredName(row.file_name) : null;
 }

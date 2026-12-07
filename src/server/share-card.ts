@@ -11,6 +11,7 @@ import {
   servePromoCard,
 } from "./promo-card";
 import { generateBackground, imageGenAvailable } from "./image-gen";
+import { FRESH_DAYS } from "@/lib/freshness";
 
 // Pictures for inline cards (@bot in any chat, see src/bot/inline.ts).
 // Telegram takes only JPEG for an inline photo result, and the stored photos
@@ -87,6 +88,8 @@ async function coverOf(profileId: string): Promise<string | null> {
     SELECT ph.file_name FROM profiles p
     JOIN photos ph ON ph.profile_id = p.id
     WHERE p.id = ${profileId} AND p.status = 'published' AND NOT p.private
+      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND p.updated_at <= now()
     ORDER BY ph.sort_order ASC LIMIT 1`;
   if (!row) return null;
   return /^https:\/\//i.test(row.file_name) ? row.file_name : safeStoredName(row.file_name);
