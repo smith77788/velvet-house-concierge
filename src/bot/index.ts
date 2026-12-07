@@ -93,7 +93,7 @@ import {
   registerGuestMenu,
   sendGuestMenu,
 } from "./guest-menu";
-import { registerBrowse, sendCityDeck, sendProfileCard } from "./browse";
+import { publicProfileAvailable, registerBrowse, sendCityDeck, sendProfileCard } from "./browse";
 import { registerScreens } from "./screen";
 import { registerSectionArt } from "./section-art";
 import { backupStatusLine, registerBackup } from "./backup";
@@ -348,6 +348,7 @@ const START_TEXT = {
     shared: "С вами поделились анкетой.",
     fromChannel: "Анкета из нашего канала.",
     openProfile: "✦ Открыть анкету",
+    gone: "Эта анкета больше недоступна. Откройте каталог, чтобы выбрать другую.",
   },
   en: {
     tagline: "<i>Private international concierge agency.</i>",
@@ -357,6 +358,7 @@ const START_TEXT = {
     shared: "Someone shared a profile with you.",
     fromChannel: "A profile from our channel.",
     openProfile: "✦ Open the profile",
+    gone: "This profile is no longer available. Open the catalogue to choose another one.",
   },
   ar: {
     tagline: "<i>وكالة دولية خاصة لخدمات المرافقة.</i>",
@@ -366,6 +368,7 @@ const START_TEXT = {
     shared: "شارك أحدهم ملفًا معك.",
     fromChannel: "ملف من قناتنا.",
     openProfile: "✦ افتح الملف",
+    gone: "هذا الملف لم يعد متاحًا. افتح الكتالوج لاختيار ملف آخر.",
   },
 } satisfies Record<BotLocale, Record<string, string>>;
 
@@ -935,12 +938,18 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
           return false;
         },
       );
-      if (!shown)
+      const canOpenProfile =
+        shown || (await publicProfileAvailable(shared[1].toLowerCase()).catch(() => false));
+      if (!shown && canOpenProfile)
         await replyWithWebAppFallback(ctx, intro, {
           reply_markup: new InlineKeyboard().webApp(
             START_TEXT[locale].openProfile,
             `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
           ),
+        });
+      else if (!shown && !canOpenProfile)
+        await replyWithWebAppFallback(ctx, START_TEXT[locale].gone, {
+          reply_markup: guestAppKeyboard(locale, WEBAPP_URL),
         });
     }
     // From an inline card someone shared (@bot in a chat): a profile or a city
@@ -967,12 +976,18 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
         console.error("[bot] shared profile card failed:", e);
         return false;
       });
-      if (!shown)
+      const canOpenProfile =
+        shown || (await publicProfileAvailable(relP[2].toLowerCase()).catch(() => false));
+      if (!shown && canOpenProfile)
         await replyWithWebAppFallback(ctx, START_TEXT[locale].shared, {
           reply_markup: new InlineKeyboard().webApp(
             START_TEXT[locale].openProfile,
             `${WEBAPP_URL}/profiles/${relP[2].toLowerCase()}`,
           ),
+        });
+      else if (!shown && !canOpenProfile)
+        await replyWithWebAppFallback(ctx, START_TEXT[locale].gone, {
+          reply_markup: guestAppKeyboard(locale, WEBAPP_URL),
         });
     } else if (relB && WEBAPP_URL) {
       await sendCityDeck(ctx, WEBAPP_URL, relB[2].toLowerCase()).catch((e) =>

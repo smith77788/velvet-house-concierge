@@ -28,6 +28,7 @@ const {
   photoUrl,
   registerBrowse,
   resetBrowseCache,
+  publicProfileAvailable,
   sendProfileCard,
 } = await import("./browse");
 
@@ -41,6 +42,7 @@ const profile = (id: string, over: Record<string, unknown> = {}) => ({
   availability: "available",
   status: "published",
   private: false,
+  updated_at: new Date().toISOString(),
   top_until: null,
   price_from: null,
   price_currency: null,
@@ -273,5 +275,15 @@ describe("browse in the bot", () => {
     await cmd("closed");
     await cmd("nophoto");
     expect(results).toEqual([true, false, false]);
+  });
+
+  it("does not authorize stale or closed profile URLs", async () => {
+    expect(await publicProfileAvailable("a")).toBe(true);
+    store.profiles = store.profiles.map((p) =>
+      p.id === "a" ? { ...p, updated_at: new Date(Date.now() - 31 * 86_400_000).toISOString() } : p,
+    );
+    resetBrowseCache();
+    expect(await publicProfileAvailable("a")).toBe(false);
+    expect(await publicProfileAvailable("closed")).toBe(false);
   });
 });

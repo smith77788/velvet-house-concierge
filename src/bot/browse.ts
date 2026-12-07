@@ -2,6 +2,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { CITIES, cityName } from "@/lib/cities";
 import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { isTopNow } from "@/lib/profile-top";
+import { isFreshProfile } from "@/lib/freshness";
 import { dbAvailable, listPhotosFor, listProfiles, type DBProfile } from "@/server/db";
 import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
 import { listChatFlags } from "@/server/model-chat";
@@ -297,6 +298,26 @@ export async function loadDeck(): Promise<BrowseCard[]> {
   }
   cache = { at: Date.now(), deck };
   return deck;
+}
+
+/**
+ * Whether a profile deep link may still open a profile-specific app URL.
+ *
+ * `sendProfileCard` deliberately returns false for photo-less profiles too,
+ * because those can still be useful in the Mini App. Callers therefore need
+ * a separate freshness/publication check before falling back to a profile URL
+ * after an old shared card or channel link.
+ */
+export async function publicProfileAvailable(profileId: string): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  const profiles = await listProfiles({ onlyPublished: true });
+  const profile = profiles.find((p) => p.id === profileId);
+  return (
+    !!profile &&
+    profile.status === "published" &&
+    !profile.private &&
+    isFreshProfile(profile.updated_at)
+  );
 }
 
 /** Test hook: forget the cached deck. */
