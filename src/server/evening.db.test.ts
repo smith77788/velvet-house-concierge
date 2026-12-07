@@ -58,6 +58,8 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
       UPDATE profiles SET price_from = 30000, price_currency = 'RUB', price_unit = '2h'
       WHERE id = ${ids["Диана"]}`;
     await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${ids["Ника"]}, ${tomorrow})`;
+    ids["Старая"] = await db.insertProfile({ ...base, name: "Старая", city_slug: "moscow" });
+    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${ids["Старая"]}`;
   });
 
   afterAll(async () => {
