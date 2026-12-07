@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getChatTtl } from "@/server/privacy";
 import { verifiedGuests } from "@/server/studio";
+import { isFreshProfile } from "@/lib/freshness";
 import type { TgProfile } from "@/server/crm";
 import { fixedWindowLimiter } from "./rate-limit";
 import {
@@ -88,7 +89,8 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
       getContacts(data.profileId),
       getProfileById(data.profileId),
     ]);
-    if (!c || !prof || prof.status !== "published") return { ok: false, reason: "hidden" };
+    if (!c || !prof || prof.status !== "published" || !isFreshProfile(prof.updated_at))
+      return { ok: false, reason: "hidden" };
     const { visibility, ...contacts } = c;
     // Staff see them only with the same right the admin contacts card needs.
     if (user && isAdminUser(user) && hasPerm(user.id, "profiles")) return { ok: true, contacts };
