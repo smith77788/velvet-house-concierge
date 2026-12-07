@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CITIES } from "@/lib/cities";
+import { isFreshProfile } from "@/lib/freshness";
 import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { getBotStatus } from "@/bot/status";
 import {
@@ -128,7 +129,7 @@ export async function announceProfile(id: string): Promise<boolean> {
     if (!chatId) return false;
     const p = await getProfileById(id);
     // Closed-catalogue (paid) profiles are never shown in the public channel.
-    if (!p || p.status !== "published" || p.private) return false;
+    if (!p || p.status !== "published" || p.private || !isFreshProfile(p.updated_at)) return false;
     // Claim the post before sending, so "publish" and "announce" pressed
     // together (or two managers) post once, and a take-down that lands while
     // the photo uploads is not lost (see confirmAnnouncement).

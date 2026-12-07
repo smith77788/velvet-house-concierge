@@ -869,6 +869,8 @@ export async function claimChannelPost(id: string): Promise<number | null> {
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${-now}
     WHERE id = ${id} AND status = 'published' AND NOT private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
       AND (channel_message_id IS NULL
         OR (channel_message_id < 0 AND channel_message_id > ${-(now - CHANNEL_CLAIM_STALE_SECONDS)}))
     RETURNING id`;
@@ -889,6 +891,8 @@ export async function confirmChannelPost(
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${messageId}
     WHERE id = ${id} AND channel_message_id = ${claim} AND status = 'published' AND NOT private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
     RETURNING id`;
   if (row) return true;
   await releaseChannelPost(id, claim);

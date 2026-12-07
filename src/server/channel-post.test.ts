@@ -51,6 +51,7 @@ beforeEach(() => {
     city_slug: "moscow",
     short_intro: "",
     status: "published",
+    updated_at: new Date().toISOString(),
     channel_message_id: null,
   };
   store.photos = [{ file_name: "a.webp" }];
@@ -79,6 +80,12 @@ describe("announceProfile", () => {
     expect(await announceProfile("p1")).toBe(false);
     store.profile.status = "published";
     store.settings = {};
+    expect(await announceProfile("p1")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never posts a stale profile to the public channel", async () => {
+    store.profile.updated_at = new Date(Date.now() - 31 * 86_400_000).toISOString();
     expect(await announceProfile("p1")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
