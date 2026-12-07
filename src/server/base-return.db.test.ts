@@ -208,6 +208,16 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
     // One tap to the request form for her, contacts prefilled.
     expect(JSON.stringify(reply.reply_markup)).toContain(`/book/${p.id}`);
     expect(reply.text).toContain("Нажмите «Повторить»");
+
+    // A shared rebook link must fail closed when the remembered profile goes stale.
+    await s`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${p.id}`;
+    const stale = await m.openInvite(inv.token, { id: 901, username: "dima_r" });
+    expect(stale.status).toBe("opened");
+    if (stale.status !== "opened") throw new Error("repeat invite unexpectedly closed");
+    expect(stale.last).toMatchObject({ profileId: null, profileName: "Анна" });
+    expect(JSON.stringify(m.openReply(stale, "ru").reply_markup)).not.toContain(`/book/${p.id}`);
+    await s`UPDATE profiles SET updated_at = now() WHERE id = ${p.id}`;
+
     // Forwarded: no name, no last choice.
     const other = await m.openInvite(inv.token, { id: 902, username: "stranger" });
     expect(other).toMatchObject({ recognized: false, last: null });
