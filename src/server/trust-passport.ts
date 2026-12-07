@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
+import { FRESH_DAYS } from "@/lib/freshness";
 import { complianceFor } from "./compliance";
 import { ensurePhotoHashSchema, findPhotoMatches } from "./photo-hash";
 import { latestVideoCheck, VIDEO_FRESH_DAYS } from "./video-check";
@@ -553,6 +554,8 @@ async function publicProfileExists(profileId: string): Promise<boolean> {
   const [row] = await sql()<{ id: string }[]>`
     SELECT id FROM profiles
     WHERE id = ${profileId} AND status = 'published' AND NOT private
+      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND updated_at <= now()
     LIMIT 1`;
   return !!row;
 }
