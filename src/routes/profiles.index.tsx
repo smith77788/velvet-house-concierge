@@ -411,7 +411,7 @@ function ProfilesPage() {
       citySlugs: city === "all" ? tower?.filters.citySlugs : undefined,
       language,
       languages: language === "all" ? tower?.filters.languages : undefined,
-      age: ageRange ?? tower?.filters.age,
+      age: ageRange ?? looseAge(tower?.filters.age),
       height: heightRange,
       availability,
       travel,
@@ -846,6 +846,7 @@ function ProfilesPage() {
         locale={locale}
         onApply={applyControlTower}
         onResult={setTowerResult}
+        textMatches={towerActive ? 0 : profiles.length}
       />
 
       {/* Personal discovery band (MMR): only on the open, unfiltered catalogue,
@@ -1545,4 +1546,10 @@ function ViewSwitch({ value, onChange }: { value: CardLayout; onChange: (v: Card
       })}
     </div>
   );
+}
+
+/** "25 лет" means about 25: a single stated age widens to ±2 years. */
+function looseAge(age: { min: number; max: number } | null | undefined) {
+  if (!age) return undefined;
+  return age.min === age.max ? { min: age.min - 2, max: age.max + 2 } : age;
 }

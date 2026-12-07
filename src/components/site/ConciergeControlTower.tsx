@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Bot, Check, LoaderCircle, UserRound } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { cityName } from "@/lib/cities";
 import { getInitData, haptic } from "@/lib/telegram";
 import {
   conciergeControlTower,
@@ -19,11 +20,13 @@ type Props = {
   locale: Locale;
   onApply: (filters: SmartSearchFilters) => void;
   onResult?: (result: ConciergeControlTowerResult | null) => void;
+  /** Profiles the query already finds as plain text (by name, city…). */
+  textMatches?: number;
 };
 
 const COPY = {
   ru: {
-    eyebrow: "CONCIERGE CONTROL TOWER",
+    eyebrow: "Умный поиск",
     ready: "Понял запрос",
     clarify: "Нужно уточнение",
     manager: "Подключим менеджера",
@@ -42,7 +45,7 @@ const COPY = {
     unauthorized: "Откройте Mini App из Telegram, чтобы передать запрос.",
   },
   en: {
-    eyebrow: "CONCIERGE CONTROL TOWER",
+    eyebrow: "Smart search",
     ready: "I understood the request",
     clarify: "A clarification is needed",
     manager: "A manager should review this",
@@ -61,7 +64,7 @@ const COPY = {
     unauthorized: "Open the Mini App from Telegram to send this request.",
   },
   ar: {
-    eyebrow: "CONCIERGE CONTROL TOWER",
+    eyebrow: "بحث ذكي",
     ready: "فهمت الطلب",
     clarify: "نحتاج إلى توضيح",
     manager: "يجب أن يراجع المدير الطلب",
@@ -108,9 +111,23 @@ const labels: Record<Locale, Record<ControlTowerExplanation["key"], string>> = {
   },
 };
 
-export function ConciergeControlTower({ query, locale, onApply, onResult }: Props) {
+export function ConciergeControlTower({
+  query,
+  locale,
+  onApply,
+  onResult,
+  textMatches = 0,
+}: Props) {
   const T = COPY[locale];
-  const cleanQuery = query.trim();
+  // Parse once the guest pauses, not on every keystroke: otherwise a loader
+  // flickers above the results while they type.
+  const [cleanQuery, setCleanQuery] = useState(() => query.trim());
+  useEffect(() => {
+    const next = query.trim();
+    if (next === cleanQuery) return;
+    const id = window.setTimeout(() => setCleanQuery(next), next ? 450 : 0);
+    return () => window.clearTimeout(id);
+  }, [query, cleanQuery]);
   const parsed = useQuery({
     queryKey: ["concierge-control-tower", cleanQuery, locale],
     queryFn: () =>
@@ -140,6 +157,9 @@ export function ConciergeControlTower({ query, locale, onApply, onResult }: Prop
   });
 
   if (cleanQuery.length < 3 || (!result && !parsed.isFetching)) return null;
+  // The query already finds profiles as typed (a name, say): the results speak
+  // for themselves, so only a parsed set of filters is worth the space.
+  if (textMatches > 0 && (parsed.isFetching || result?.status !== "ready")) return null;
   if (parsed.isFetching)
     return (
       <div className="container-page mt-4" aria-live="polite">
@@ -178,7 +198,12 @@ export function ConciergeControlTower({ query, locale, onApply, onResult }: Prop
             {explanation.map((item) => (
               <li key={`${item.key}:${item.value}`} className="chip [--chip-h:2.25rem]">
                 <span className="text-ink-muted">{labels[locale][item.key]}:</span>&nbsp;
-                {item.value}
+                {item.key === "city"
+                  ? item.value
+                      .split(", ")
+                      .map((slug) => cityName(slug, locale))
+                      .join(", ")
+                  : item.value}
               </li>
             ))}
           </ul>
