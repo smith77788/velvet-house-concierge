@@ -431,10 +431,22 @@ export async function listApproved(profileId?: string, limit = 30): Promise<Publ
   const s = sql();
   const rows = profileId
     ? await s<DBReview[]>`
-        SELECT * FROM reviews WHERE status = 'approved' AND profile_id = ${profileId}
+        SELECT r.* FROM reviews r
+        JOIN profiles p ON p.id = r.profile_id
+        WHERE r.status = 'approved' AND r.profile_id = ${profileId}
+          AND p.status = 'published' AND NOT p.private
+          AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+          AND p.updated_at <= now()
         ORDER BY created_at DESC LIMIT ${limit}`
     : await s<DBReview[]>`
-        SELECT * FROM reviews WHERE status = 'approved'
+        SELECT r.* FROM reviews r
+        LEFT JOIN profiles p ON p.id = r.profile_id
+        WHERE r.status = 'approved'
+          AND (r.profile_id IS NULL OR (
+            p.status = 'published' AND NOT p.private
+            AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+            AND p.updated_at <= now()
+          ))
         ORDER BY created_at DESC LIMIT ${limit}`;
   return rows.map(toPublic);
 }
@@ -454,11 +466,25 @@ export async function reviewSummary(quotes = 3): Promise<ReviewSummary> {
   await ensureReviewSchema();
   const s = sql();
   const [agg] = await s<{ count: number; average: number | null }[]>`
-    SELECT count(*)::int AS count, avg(rating)::float AS average
-    FROM reviews WHERE status = 'approved'`;
+    SELECT count(*)::int AS count, avg(r.rating)::float AS average
+    FROM reviews r
+    LEFT JOIN profiles p ON p.id = r.profile_id
+    WHERE r.status = 'approved'
+      AND (r.profile_id IS NULL OR (
+        p.status = 'published' AND NOT p.private
+        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+        AND p.updated_at <= now()
+      ))`;
   if (!agg?.count) return EMPTY_SUMMARY;
   const rows = await s<DBReview[]>`
-    SELECT * FROM reviews WHERE status = 'approved' AND length(text) >= 20
+    SELECT r.* FROM reviews r
+    LEFT JOIN profiles p ON p.id = r.profile_id
+    WHERE r.status = 'approved' AND length(r.text) >= 20
+      AND (r.profile_id IS NULL OR (
+        p.status = 'published' AND NOT p.private
+        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+        AND p.updated_at <= now()
+      ))
     ORDER BY created_at DESC LIMIT ${quotes}`;
   return { count: agg.count, average: Number(agg.average ?? 0), quotes: rows.map(toPublic) };
 }
