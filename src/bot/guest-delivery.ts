@@ -36,8 +36,11 @@ export async function deliverToGuest<T>(
         const sent = await sendManagerReply(botId, guestChat, route, clientId, attempt);
         logReplyDelivery(botId, guestChat, route, true, "delivered_via_other_bot", clientId);
         return { sent, api: entry.api, botId, viaUsername: entry.username() };
-      } catch {
-        // try the next bot; the first failure is what the manager sees
+      } catch (alternate) {
+        const failed = deliveryFailureOf(alternate);
+        // A lost acknowledgement may hide an accepted send. Do not retry on a different bot.
+        if (failed !== "blocked" && failed !== "chat_not_found" && failed !== "deactivated")
+          throw alternate;
       }
     }
     throw first;

@@ -40,16 +40,17 @@ describe.skipIf(!BASE)("public reviews respect profile visibility and freshness"
     await db.sql()`
       INSERT INTO reviews (profile_id, profile_name, rating, text, status)
       VALUES
-        (${live}, 'Открытая', 5, 'Живой отзыв профиля', 'approved'),
-        (${stale}, 'Устаревшая', 1, 'Старый отзыв профиля', 'approved'),
-        (${privateProfile}, 'Закрытая', 1, 'Закрытый отзыв профиля', 'approved'),
-        (NULL, NULL, 3, 'Общий отзыв сервиса', 'approved')`;
+        (${live}, 'Открытая', 5, 'Живой отзыв профиля!', 'approved'),
+        (${stale}, 'Устаревшая', 1, 'Старый отзыв профиля!', 'approved'),
+        (${privateProfile}, 'Закрытая', 1, 'Закрытый отзыв профиля!', 'approved'),
+        (NULL, NULL, 3, 'Общий отзыв сервиса!', 'approved')`;
   });
 
   afterAll(async () => {
     await db?.closeDb();
   });
 
+  // Qualifying quotes must have at least 20 characters. Even the hidden rows meet that rule.
   it("hides stale and private profile reviews from both public paths", async () => {
     const own = await reviews.listApproved(live);
     expect(own).toHaveLength(1);
@@ -64,7 +65,23 @@ describe.skipIf(!BASE)("public reviews respect profile visibility and freshness"
     const summary = await reviews.reviewSummary();
     expect(summary).toMatchObject({ count: 2, average: 4 });
     expect(summary.quotes.map((review) => review.text)).toEqual(
-      expect.arrayContaining(["Общий отзыв сервиса", "Живой отзыв профиля"]),
+      expect.arrayContaining(["Общий отзыв сервиса!", "Живой отзыв профиля!"]),
     );
+  });
+  it("counts short approved ratings without quoting them", async () => {
+    const shortText = "Короткий отзыв";
+    await db.sql()`
+      INSERT INTO reviews (rating, text, status)
+      VALUES (4, ${shortText}, 'approved')`;
+    try {
+      expect((await reviews.listApproved()).map((review) => review.text)).toContain(shortText);
+      const summary = await reviews.reviewSummary();
+      expect(summary).toMatchObject({ count: 3, average: 4 });
+      expect(summary.quotes.map((review) => review.text).sort()).toEqual(
+        ["Общий отзыв сервиса!", "Живой отзыв профиля!"].sort(),
+      );
+    } finally {
+      await db.sql()`DELETE FROM reviews WHERE text = ${shortText}`;
+    }
   });
 });

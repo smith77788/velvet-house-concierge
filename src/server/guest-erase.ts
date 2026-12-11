@@ -27,6 +27,7 @@ export const GUEST_ERASE_TABLES = [
   "client_availability_watches",
   "client_privacy",
   "bot_onboarding",
+  "bot_chat_reachability",
   "vanish_settings",
   "quiet_settings",
   "recognition_offers",
