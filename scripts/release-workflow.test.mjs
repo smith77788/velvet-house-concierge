@@ -71,9 +71,17 @@ describe("preview release smoke coverage", () => {
     assert.ok(smokeIndex < screenshotsIndex, "HTTP smoke must pass before screenshots");
   });
 
-  it("serializes publication to the shared preview branch", () => {
+  it("isolates preview runs by ref and publishes CI artifacts without repository writes", () => {
     const source = readWorkflow(".github/workflows/preview.yml");
-    assert.match(source, /concurrency:\s+group: preview-ci-preview\s+cancel-in-progress: true/);
+    assert.match(source, /concurrency:\s+group: preview-\$\{\{ github\.ref \}\}\s+cancel-in-progress: true/);
+    assert.match(source, /permissions:\s+contents: read\s+jobs:/);
+    assert.match(source, /uses: actions\/checkout@v4\s+with:\s+persist-credentials: false/);
+    assert.doesNotMatch(source, /git\s+push|secrets\.GITHUB_TOKEN|contents:\s*write/);
+    assert.match(source, /if: always\(\)\s+uses: actions\/upload-artifact@v4\s+with:\s+name: screenshots\s+path: shots\//);
+    const diagnosticsIndex = source.indexOf("name: Collect preview diagnostics");
+    const artifactIndex = source.indexOf("uses: actions/upload-artifact@v4");
+    assert.ok(diagnosticsIndex >= 0 && artifactIndex > diagnosticsIndex);
+    assert.match(source, /cp server\.log shots\/server\.log/);
   });
 });
 
