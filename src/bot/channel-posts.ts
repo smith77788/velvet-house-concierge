@@ -1,3 +1,4 @@
+import { canonicalSharedAppUrl } from "@/lib/shared-app-url";
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { getSettings } from "@/server/db";
 import { channelChatId, channelPostUrl, channelUrl } from "@/server/channel";
@@ -643,7 +644,8 @@ export function registerChannelPosts(
     const kb = new InlineKeyboard();
     saved.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
-      for (const b of row) kb.url(b.text, b.url);
+      for (const b of row)
+        kb.url(b.text, canonicalSharedAppUrl(b.url, ctx.me.username, opts.webAppUrl));
     });
     await ctx.api
       .sendPhoto(ctx.chat.id, saved.photoFileId, {

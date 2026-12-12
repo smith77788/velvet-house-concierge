@@ -32,6 +32,7 @@ export async function observeBotReachability(
   source: string,
   at = new Date(),
   attemptStartedAt: Date | null = null,
+  preserveBlockOnTie = false,
 ): Promise<boolean> {
   if (!dbAvailable() || !botId || userId <= 0) return false;
   await ensureBotReachability();
@@ -47,6 +48,8 @@ export async function observeBotReachability(
         AND (CAST(${attemptStartedAt} AS TIMESTAMPTZ) IS NULL
           OR bot_chat_reachability.observed_at < CAST(${attemptStartedAt} AS TIMESTAMPTZ))
         AND NOT (bot_chat_reachability.state = 'blocked' AND EXCLUDED.state IN ('chat_not_found', 'deactivated'))
+        AND NOT (${preserveBlockOnTie} AND bot_chat_reachability.state = 'blocked'
+          AND bot_chat_reachability.observed_at = EXCLUDED.observed_at)
       RETURNING state`;
     // Compatibility display for the primary bot only. Mirrors cannot change it.
     if (rows.length && botId === primaryBotId())

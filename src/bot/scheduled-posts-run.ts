@@ -1,3 +1,4 @@
+import { canonicalSharedAppUrl } from "@/lib/shared-app-url";
 import { GrammyError, HttpError, InlineKeyboard, type Api } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { channelChatId, channelPostUrl } from "@/server/channel";
@@ -19,12 +20,16 @@ import { recordBotError } from "./status";
 
 const TICK_MS = 60_000;
 
-function keyboardFor(post: ScheduledPost): InlineKeyboard | undefined {
+type ScheduledAppEntry = { botUsername: string; webAppUrl: string };
+const NO_APP_ENTRY: ScheduledAppEntry = { botUsername: "", webAppUrl: "" };
+
+function keyboardFor(post: ScheduledPost, entry: ScheduledAppEntry): InlineKeyboard | undefined {
   if (!post.buttons.length) return undefined;
   const kb = new InlineKeyboard();
   post.buttons.forEach((row, ri) => {
     if (ri > 0) kb.row();
-    for (const b of row) if (b.url) kb.url(b.text, b.url);
+    for (const b of row)
+      if (b.url) kb.url(b.text, canonicalSharedAppUrl(b.url, entry.botUsername, entry.webAppUrl));
   });
   return kb;
 }
@@ -55,7 +60,7 @@ async function notifyAdminFailure(api: Api, post: ScheduledPost): Promise<void> 
 }
 
 /** Process due posts; unsafe autopilot slots are skipped with an owner notice. */
-export async function publishDueScheduledPosts(api: Api): Promise<number> {
+export async function publishDueScheduledPosts(api: Api, entry = NO_APP_ENTRY): Promise<number> {
   if (!dbAvailable()) return 0;
   let published = 0;
   const settings = await getSettings();
@@ -92,7 +97,7 @@ export async function publishDueScheduledPosts(api: Api): Promise<number> {
       const sent = await api.sendPhoto(chatId, post.photoFileId, {
         caption: post.caption,
         parse_mode: "HTML",
-        ...(post.buttons.length ? { reply_markup: keyboardFor(post) } : {}),
+        ...(post.buttons.length ? { reply_markup: keyboardFor(post, entry) } : {}),
       });
       published++;
       // A bookkeeping error after a successful send must not send the post again.
@@ -121,12 +126,14 @@ export async function publishDueScheduledPosts(api: Api): Promise<number> {
 let timer: ReturnType<typeof setInterval> | undefined;
 
 /** Start the once-a-minute publisher. Idempotent; no-op without a DB. */
-export function startScheduledPosts(api: Api): void {
+export function startScheduledPosts(api: Api, username: () => string, webAppUrl: string): void {
   if (timer || !dbAvailable()) return;
   const tick = () => {
+    const botUsername = username();
+    if (!botUsername) return;
     void withDistributedJobLock("job:scheduled-posts", async () => {
       let failure: unknown;
-      await publishDueScheduledPosts(api).catch((e) => {
+      await publishDueScheduledPosts(api, { botUsername, webAppUrl }).catch((e) => {
         failure = e;
         console.error("[scheduled-posts] pass failed:", e);
       });

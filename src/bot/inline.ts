@@ -1,3 +1,4 @@
+import { canonicalSharedAppUrl } from "@/lib/shared-app-url";
 import { InlineKeyboard, type Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
 import { createHash } from "node:crypto";
@@ -1554,7 +1555,7 @@ export function registerInline(
         const kb = new InlineKeyboard();
         saved.buttons.forEach((row, ri) => {
           if (ri > 0) kb.row();
-          for (const b of row) kb.url(b.text, b.url);
+          for (const b of row) kb.url(b.text, canonicalSharedAppUrl(b.url, ctx.me.username, app));
         });
         await ctx
           .answerInlineQuery(
@@ -1614,7 +1615,7 @@ export function registerInline(
           : app
             ? {
                 text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),
-                web_app: { url: `${app}/me` },
+                web_app: { url: `${app}/me?from=inline` },
               }
             : { text: IT[lang].openBot, start_parameter: "gift" },
       })

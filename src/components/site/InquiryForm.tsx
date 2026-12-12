@@ -467,7 +467,11 @@ export function InquiryForm({
       const initData = getInitData() || (await waitForInitData(5000));
       // Without this, a guest who never pressed «Start» in the bot gets no
       // reply at all: Telegram answers «chat not found» to every message.
-      if (initData) await ensureBotCanWrite();
+      if (initData && form.method === "telegram" && (await ensureBotCanWrite()) !== true) {
+        haptic.error();
+        setSendError("form.err.telegramWrite");
+        return;
+      }
       const res = await submitInquiry({
         data: { ...fields, initData, website, campaign: getCampaignRef() },
       });

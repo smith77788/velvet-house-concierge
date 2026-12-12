@@ -872,26 +872,55 @@ export function sendInquiry(payload: InquiryPayload): boolean {
  * fixes that in one tap. Resolves true when the bot can write, false when
  * the guest declined, null outside Telegram or on an old client.
  */
+const writeAccessPending = new WeakMap<
+  TelegramWebApp,
+  { userId: number; result: Promise<boolean | null> }
+>();
+const writeAccessAskedOnEntry = new WeakMap<TelegramWebApp, number>();
+const writeAccessGranted = new WeakMap<TelegramWebApp, number>();
+
+/** A shared app entry asks once; pressing Submit may explicitly retry after refusal. */
+export function requestReplyPermissionOnEntry(): void {
+  const w = tg();
+  const user = w?.initDataUnsafe?.user;
+  if (!w || !getInitData() || !user || writeAccessAskedOnEntry.get(w) === user.id) return;
+  writeAccessAskedOnEntry.set(w, user.id);
+  void ensureBotCanWrite();
+}
+
 export function ensureBotCanWrite(timeoutMs = 60_000): Promise<boolean | null> {
   const w = tg();
   const user = w?.initDataUnsafe?.user;
   if (!w || !user) return Promise.resolve(null);
-  if (user.allows_write_to_pm) return Promise.resolve(true);
+  if (user.allows_write_to_pm || writeAccessGranted.get(w) === user.id)
+    return Promise.resolve(true);
   if (typeof w.requestWriteAccess !== "function" || !w.isVersionAtLeast?.("6.9"))
     return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), timeoutMs);
-    try {
-      w.requestWriteAccess!((granted) => {
-        clearTimeout(timer);
-        if (granted) user.allows_write_to_pm = true;
-        resolve(!!granted);
-      });
-    } catch {
+  const pending = writeAccessPending.get(w);
+  if (pending?.userId === user.id) return pending.result;
+
+  const result = new Promise<boolean | null>((resolve) => {
+    let settled = false;
+    const finish = (granted: boolean | null) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve(null);
+      const current = tg() === w && w.initDataUnsafe.user?.id === user.id;
+      if (granted && current) writeAccessGranted.set(w, user.id);
+      resolve(current ? granted : null);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      w.requestWriteAccess!((granted) => finish(granted === true));
+    } catch {
+      finish(null);
     }
   });
+  writeAccessPending.set(w, { userId: user.id, result });
+  void result.then(() => {
+    if (writeAccessPending.get(w)?.result === result) writeAccessPending.delete(w);
+  });
+  return result;
 }
 
 export function getTelegramUser(): TelegramUser | undefined {

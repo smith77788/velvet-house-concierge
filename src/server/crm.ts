@@ -597,11 +597,18 @@ async function upsertTg(u: TgProfile, source: string): Promise<{ id: string; ins
 }
 
 export type TrackKind =
-  "bot_start" | "bot_message" | "app_open" | "profile_view" | "bot_blocked" | "bot_unblocked";
+  | "bot_start"
+  | "bot_message"
+  | "app_open"
+  | "profile_view"
+  | "bot_blocked"
+  | "bot_unblocked"
+  | "bot_write_allowed";
 
 /** Minimum gap between two events of the same kind, so the history stays readable. */
 const THROTTLE_HOURS: Partial<Record<TrackKind, number>> = {
   bot_message: 6,
+  bot_write_allowed: 6,
   app_open: 3,
   profile_view: 24,
 };
@@ -645,15 +652,24 @@ export async function trackTelegram(
     } else if (kind === "app_open") {
       await s`UPDATE clients SET app_opens = app_opens + 1 WHERE id = ${id}`;
     }
-    if (["bot_start", "bot_message", "bot_blocked", "bot_unblocked"].includes(kind)) {
+    if (
+      ["bot_start", "bot_message", "bot_blocked", "bot_unblocked", "bot_write_allowed"].includes(
+        kind,
+      )
+    ) {
       const reach = await import("./bot-reachability");
-      await reach.observeBotReachability(
+      const observed = await reach.observeBotReachability(
         opts.botId ?? reach.primaryBotId(),
         u.id,
         kind === "bot_blocked" ? "blocked" : "active",
         "telegram-update",
         opts.observedAt,
+        null,
+        // Telegram timestamps are only seconds. A delayed grant must not
+        // erase a block with the same timestamp.
+        kind === "bot_write_allowed",
       );
+      if (kind === "bot_write_allowed" && !observed) return inserted || firstBotStart;
     }
     const summary = opts.summary ?? EVENT_SUMMARY[kind];
     const gap = THROTTLE_HOURS[kind];
@@ -679,6 +695,7 @@ const EVENT_SUMMARY: Record<TrackKind, string> = {
   profile_view: "Смотрел анкету",
   bot_blocked: "Остановил бота",
   bot_unblocked: "Снова разрешил боту писать",
+  bot_write_allowed: "Разрешил боту писать из приложения",
 };
 
 // ---------- requests → clients ----------

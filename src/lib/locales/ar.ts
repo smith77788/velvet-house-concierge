@@ -240,6 +240,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "form.err.contact.phone": "أدخل رقم الهاتف مع رمز الدولة، مثل ‎+971 50 123 4567",
   "form.err.contact.email": "أدخل بريدًا إلكترونيًا بصيغة name@example.com",
   "form.err.send": "تعذّر إرسال طلبك. تحقق من الاتصال وحاول مرة أخرى، أو تواصل معنا مباشرة.",
+  "form.err.telegramWrite":
+    "اسمح للبوت بمراسلتك في تيليجرام واضغط إرسال مرة أخرى، أو اختر طريقة تواصل أخرى. لم يُرسَل طلبك بعد.",
   "form.err.rate": "طلبات كثيرة متتالية. يرجى المحاولة بعد قليل.",
 
   "inquiry.title": "دعوة خاصة",
