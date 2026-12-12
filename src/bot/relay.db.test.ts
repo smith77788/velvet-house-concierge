@@ -127,25 +127,41 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
     ]);
 
     const replyText = "Да, сейчас уточню и вернусь к вам.";
-    await bot.handleUpdate({
-      update_id: upd++,
-      message: {
-        message_id: msgId++,
-        date: 0,
-        chat: chat(ADMIN),
-        from: user(ADMIN),
-        text: replyText,
-        reply_to_message: {
-          message_id: card.id,
+    const { ensureBotReachability } = await import("@/server/bot-reachability");
+    await ensureBotReachability();
+    await sql().begin(async (tx) => {
+      // Reads are still allowed; only the ancillary observation must wait.
+      await tx`LOCK TABLE bot_chat_reachability IN SHARE MODE`;
+      await bot.handleUpdate({
+        update_id: upd++,
+        message: {
+          message_id: msgId++,
           date: 0,
           chat: chat(ADMIN),
           from: user(ADMIN),
-          text: String(card.payload.text ?? ""),
+          text: replyText,
+          reply_to_message: {
+            message_id: card.id,
+            date: 0,
+            chat: chat(ADMIN),
+            from: user(ADMIN),
+            text: String(card.payload.text ?? ""),
+          },
         },
-      },
-    } as never);
-    await vi.waitFor(() => expect(to(GUEST).some((c) => c.method === "copyMessage")).toBe(true));
-  });
+      } as never);
+      const copies = to(GUEST).filter((c) => c.method === "copyMessage");
+      expect(copies).toHaveLength(1);
+      const [outbound] = await tx`SELECT delivered, tg_message_id FROM client_messages
+        WHERE direction = 'out' AND text = ${replyText}`;
+      expect(outbound?.delivered).toBe(true);
+      expect(Number(outbound?.tg_message_id)).toBe(copies[0].id);
+    });
+    await vi.waitFor(async () => {
+      const [observation] = await sql()`SELECT state, source FROM bot_chat_reachability
+        WHERE bot_id = 99 AND tg_user_id = ${GUEST}`;
+      expect(observation).toMatchObject({ state: "active", source: "telegram-api" });
+    });
+  }, 12_000);
 
   it("an edit of a message the concierge never got is not passed on", async () => {
     const before = sent(ADMIN).length;

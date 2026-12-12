@@ -129,7 +129,9 @@ export async function sendManagerReply<T>(
   const attemptStartedAt = new Date();
   try {
     const result = await send();
-    await observeBotReachability(
+    // The provider receipt is authoritative for this send. Do not let an
+    // optional status write eat the caller's deadline after Telegram accepted it.
+    void observeBotReachability(
       botId,
       userId,
       "active",
