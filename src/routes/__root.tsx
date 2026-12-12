@@ -29,7 +29,7 @@ import { LOCALE_STORAGE_KEY, useActiveLocale, useTranslate } from "@/lib/i18n";
 import { localeRedirectScript } from "@/lib/locale-redirect";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
-import { initTelegram, onTelegramFocus, tg } from "@/lib/telegram";
+import { initTelegram, onTelegramFocus, requestReplyPermissionOnEntry, tg } from "@/lib/telegram";
 import { trackTextEntry } from "@/lib/text-entry";
 import { useAppBack } from "@/lib/use-app-back";
 import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
@@ -491,6 +491,12 @@ function RootComponent() {
     // inline cards use these so the Mini App opens inside Telegram, not a browser.
     // Once per launch: the SDK restores the same start_param after an in-app
     // reload, which must not throw the guest back onto that screen.
+    const entryUrl = new URL(window.location.href);
+    if (
+      ["/send", "/me"].includes(entryUrl.pathname) &&
+      entryUrl.searchParams.get("from") === "inline"
+    )
+      requestReplyPermissionOnEntry();
     const rawStart = tg()?.initDataUnsafe.start_param;
     // A post may tag the link with its key after a `__p` marker (counted
     // server-side on app_open); strip it so routing sees the plain section.
@@ -519,14 +525,26 @@ function RootComponent() {
           premium: "/premium",
           contact: "/contact",
           profiles: "/profiles",
+          home: "/",
+          me: "/me",
+          send: "/send",
         };
+        let destination: Promise<void> | undefined;
         if (profile)
-          navigate({
+          destination = navigate({
             to: "/profiles/$id",
             params: { id: profile[1].toLowerCase() },
             replace: true,
           });
-        else if (SECTIONS[section]) navigate({ to: SECTIONS[section], replace: true });
+        else if (section === "send")
+          destination = navigate({
+            to: "/send",
+            search: { from: "inline", c: "profiles" },
+            replace: true,
+          });
+        else if (Object.hasOwn(SECTIONS, section))
+          destination = navigate({ to: SECTIONS[section], replace: true });
+        void destination?.then(requestReplyPermissionOnEntry).catch(() => {});
       }
     }
   }, [navigate]);

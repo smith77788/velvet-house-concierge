@@ -765,6 +765,24 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   // before model chats and the relay, so a shared contact isn't forwarded.
   registerRecognition(bot, { isAdmin });
 
+  // Telegram delivers a service message after the guest grants write access.
+  // This is not a /start and does not subscribe them to anything.
+  bot.on("message:write_access_allowed", async (ctx) => {
+    const { chat, from } = ctx;
+    if (
+      chat.type !== "private" ||
+      chat.id <= 0 ||
+      isAdmin(chat.id) ||
+      (from && (from.is_bot || from.id !== chat.id))
+    )
+      return;
+    const guest = from ?? chat;
+    await trackTelegram(guest, "bot_write_allowed", {
+      botId: ctx.me.id,
+      observedAt: new Date(ctx.message.date * 1000),
+    });
+  });
+
   // A guest stopped (blocked) the bot or allowed it again.
   bot.on("my_chat_member", async (ctx) => {
     const upd = ctx.myChatMember;
@@ -1269,7 +1287,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     startBirthdays(bot.api, WEBAPP_URL);
     startForesight(bot.api);
     startRepeatReminders(bot.api);
-    startScheduledPosts(bot.api);
+    startScheduledPosts(bot.api, () => (bot.isInited() ? bot.botInfo.username : ""), WEBAPP_URL);
     startAiContent(bot.api, WEBAPP_URL);
     startAiDuty(bot.api);
   }

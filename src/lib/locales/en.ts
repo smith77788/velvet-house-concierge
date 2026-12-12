@@ -255,6 +255,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "form.err.contact.email": "Enter an e-mail like name@example.com",
   "form.err.send":
     "We couldn't send your request. Check your connection and try again, or contact us directly.",
+  "form.err.telegramWrite":
+    "Allow the bot to message you in Telegram and tap Send again, or choose another contact method. Your request hasn’t been submitted.",
   "form.err.rate": "Too many requests in a row. Please try again a little later.",
 
   "inquiry.title": "Private invitation",

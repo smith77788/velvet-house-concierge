@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   confirmAction,
   externalLinkTarget,
+  ensureBotCanWrite,
+  requestReplyPermissionOnEntry,
   getInitData,
   invoiceIsOpen,
   openExternal,
@@ -296,5 +298,82 @@ describe("Telegram-native links, popups and invoices", () => {
     webApp.platform = "unknown";
     expect(openInvoice("https://t.me/$abc", () => {})).toBe(false);
     expect(opens).toHaveLength(1);
+  });
+});
+
+describe("permission to receive a bot reply", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("prompts once on shared entry and joins a submit while the prompt is open", async () => {
+    const callbacks: Array<(granted: boolean) => void> = [];
+    const requestWriteAccess = vi.fn((callback: (granted: boolean) => void) =>
+      callbacks.push(callback),
+    );
+    const webApp = {
+      initData: "signed-launch-fixture",
+      initDataUnsafe: { user: { id: 100 } },
+      isVersionAtLeast: () => true,
+      requestWriteAccess,
+    };
+    vi.stubGlobal("window", { Telegram: { WebApp: webApp } });
+    requestReplyPermissionOnEntry();
+    requestReplyPermissionOnEntry();
+    const whileOpening = ensureBotCanWrite();
+    expect(requestWriteAccess).toHaveBeenCalledTimes(1);
+    callbacks[0](false);
+    await expect(whileOpening).resolves.toBe(false);
+    requestReplyPermissionOnEntry();
+    expect(requestWriteAccess).toHaveBeenCalledTimes(1);
+    const onExplicitRetry = ensureBotCanWrite();
+    expect(requestWriteAccess).toHaveBeenCalledTimes(2);
+    callbacks[1](true);
+    await expect(onExplicitRetry).resolves.toBe(true);
+    await expect(ensureBotCanWrite()).resolves.toBe(true);
+    expect(requestWriteAccess).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not prompt an already permitted or unsupported client", async () => {
+    const write = vi.fn();
+    vi.stubGlobal("window", {
+      Telegram: {
+        WebApp: {
+          initData: "signed-launch-fixture",
+          initDataUnsafe: { user: { id: 101, allows_write_to_pm: true } },
+          isVersionAtLeast: () => true,
+          requestWriteAccess: write,
+        },
+      },
+    });
+    requestReplyPermissionOnEntry();
+    await expect(ensureBotCanWrite()).resolves.toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    vi.stubGlobal("window", {
+      Telegram: {
+        WebApp: {
+          initDataUnsafe: { user: { id: 102 } },
+          isVersionAtLeast: () => false,
+          requestWriteAccess: write,
+        },
+      },
+    });
+    await expect(ensureBotCanWrite()).resolves.toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("does not apply an older grant after the signed-in guest changes", async () => {
+    let respond: (allowed: boolean) => void = () => {};
+    const webApp = {
+      initData: "old",
+      initDataUnsafe: { user: { id: 150 } },
+      isVersionAtLeast: () => true,
+      requestWriteAccess: (callback: (allowed: boolean) => void) => {
+        respond = callback;
+      },
+    };
+    vi.stubGlobal("window", { Telegram: { WebApp: webApp } });
+    const waiting = ensureBotCanWrite();
+    webApp.initDataUnsafe.user = { id: 151 };
+    respond(true);
+    await expect(waiting).resolves.toBeNull();
   });
 });
