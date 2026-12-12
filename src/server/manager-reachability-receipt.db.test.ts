@@ -1,0 +1,106 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
+
+const URL = process.env.TEST_DATABASE_URL;
+const refused = { error_code: 403, description: "Forbidden: bot was blocked by the user" };
+
+describe.skipIf(!URL)("manager reply reachability receipts", () => {
+  let db: typeof import("./db");
+  let reach: typeof import("./bot-reachability");
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = await freshDatabase(URL!, "manager_reach_receipt");
+    process.env.BOT_TOKEN = "123:fake";
+    db = await import("./db");
+    reach = await import("./bot-reachability");
+    await reach.ensureBotReachability();
+  });
+
+  afterAll(async () => {
+    await db.sql().end();
+    await db.lockSql().end();
+  });
+
+  async function client(user: number) {
+    const [row] = await db.sql()<{ id: string }[]>`
+      INSERT INTO clients (tg_user_id, display_name) VALUES (${user}, 'Synthetic') RETURNING id`;
+    return row.id;
+  }
+
+  async function afterTick(start: number) {
+    // Ensure a deterministic ordering of observations, not simultaneous fake ticks.
+    while (Date.now() <= start) await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+
+  it("does not cache a delayed block over a newer message from the same bot", async () => {
+    const user = 3100;
+    const clientId = await client(user);
+    const late = vi.fn(async () => {
+      await afterTick(Date.now());
+      await reach.observeBotReachability(123, user, "active", "telegram-update");
+      throw refused;
+    });
+    await expect(reach.sendManagerReply(123, user, "test", clientId, late)).rejects.toBe(refused);
+    const next = vi.fn(async () => ({ message_id: 1 }));
+    await expect(reach.sendManagerReply(123, user, "test", clientId, next)).resolves.toEqual({
+      message_id: 1,
+    });
+    expect(next).toHaveBeenCalledTimes(1);
+    const [row] = await db.sql()`SELECT bot_blocked_at FROM clients WHERE id = ${clientId}`;
+    expect(row.bot_blocked_at).toBeNull();
+  });
+
+  it("preserves newer confirmed block evidence after a delayed delivery receipt", async () => {
+    const user = 3101;
+    const clientId = await client(user);
+    const late = vi.fn(async () => {
+      await afterTick(Date.now());
+      await reach.observeBotReachability(123, user, "blocked", "telegram-update");
+      return { message_id: 2 };
+    });
+    await expect(reach.sendManagerReply(123, user, "test", clientId, late)).resolves.toEqual({
+      message_id: 2,
+    });
+    expect(await reach.botBlockedAt(user, 123)).not.toBeNull();
+  });
+
+  it("does not resolve a same-tick conflict in favor of a late receipt", async () => {
+    const user = 3103;
+    const clientId = await client(user);
+    const tick = new Date();
+    vi.setSystemTime(tick);
+    try {
+      const late = vi.fn(async () => {
+        await reach.observeBotReachability(123, user, "active", "telegram-update", tick);
+        throw refused;
+      });
+      await expect(reach.sendManagerReply(123, user, "test", clientId, late)).rejects.toBe(refused);
+      expect(await reach.botBlockedAt(user, 123)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("records refusal on the correct bot even if a different bot received a newer message", async () => {
+    const user = 3104;
+    const clientId = await client(user);
+    const late = vi.fn(async () => {
+      await afterTick(Date.now());
+      await reach.observeBotReachability(456, user, "active", "telegram-update");
+      throw refused;
+    });
+    await expect(reach.sendManagerReply(123, user, "test", clientId, late)).rejects.toBe(refused);
+    expect(await reach.botBlockedAt(user, 123)).not.toBeNull();
+    expect(await reach.botBlockedAt(user, 456)).toBeNull();
+  });
+
+  it("still records a confirmed refusal if there is no newer evidence", async () => {
+    const user = 3102;
+    const clientId = await client(user);
+    const send = vi.fn(async () => {
+      throw refused;
+    });
+    await expect(reach.sendManagerReply(123, user, "test", clientId, send)).rejects.toBe(refused);
+    expect(await reach.botBlockedAt(user, 123)).not.toBeNull();
+  });
+});
