@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: preview-ci-preview
+  group: preview-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
@@ -73,13 +75,13 @@ jobs:
             kill "$(cat "$RUNNER_TEMP/vhc-server.pid")" 2>/dev/null || true
             rm -f "$RUNNER_TEMP/vhc-server.pid"
           fi
-      - name: Publish preview to ci-preview branch
+      - name: Collect preview diagnostics
         if: always()
         run: |
-          mkdir -p shots && cp server.log shots/server.log 2>/dev/null || true
-          cd shots && git init -q -b ci-preview && git add -A
-          git -c user.name=ci -c user.email=ci@local commit -qm "preview ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ci-preview
+          mkdir -p shots
+          if [ -f server.log ]; then
+            cp server.log shots/server.log
+          fi
       - if: always()
         uses: actions/upload-artifact@v4
         with:

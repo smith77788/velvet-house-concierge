@@ -99,6 +99,26 @@ describe.skipIf(!BASE)("guest erasure (real DB)", () => {
     expect(review).toMatchObject({ tg_user_id: null, author: "Гость", text: "Всё отлично" });
   });
 
+  it("removes reachability held about the guest across bots without erasing other guests", async () => {
+    const GUEST = 880_003;
+    const OTHER = 880_004;
+    await sql()`
+      INSERT INTO bot_chat_reachability (bot_id, tg_user_id, state, observed_at, blocked_at, source)
+      VALUES (1, ${GUEST}, 'blocked', now(), now(), 'synthetic'),
+             (2, ${GUEST}, 'active', now(), NULL, 'synthetic'),
+             (1, ${OTHER}, 'blocked', now(), now(), 'synthetic'),
+             (2, ${OTHER}, 'active', now(), NULL, 'synthetic')`;
+
+    await erase.eraseGuest(GUEST);
+    const rows = await sql()<{ bot_id: string; tg_user_id: string; state: string }[]>`
+      SELECT bot_id, tg_user_id, state FROM bot_chat_reachability
+      WHERE tg_user_id IN (${GUEST}, ${OTHER}) ORDER BY tg_user_id, bot_id`;
+    expect(rows).toEqual([
+      { bot_id: "1", tg_user_id: String(OTHER), state: "blocked" },
+      { bot_id: "2", tg_user_id: String(OTHER), state: "active" },
+    ]);
+  });
+
   it("is harmless for someone with nothing stored", async () => {
     expect(await erase.eraseGuest(880_099)).toEqual({ leads: 0, chats: 0, existed: false });
   });
