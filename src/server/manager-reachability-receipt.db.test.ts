@@ -94,6 +94,46 @@ describe.skipIf(!URL)("manager reply reachability receipts", () => {
     expect(await reach.botBlockedAt(user, 456)).toBeNull();
   });
 
+  it("does not send after a real lock delays preflight past the operator deadline", async () => {
+    const { withGuestDeliveryBudget } = await import("@/bot/guest-delivery");
+    const user = 3105;
+    const clientId = await client(user);
+    const provider = vi.fn(async () => ({ message_id: 3 }));
+    let release!: () => void;
+    let acquired!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      acquired = resolve;
+    });
+    const unlock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.sql().begin(async (tx) => {
+      await tx`LOCK TABLE bot_chat_reachability IN ACCESS EXCLUSIVE MODE`;
+      acquired();
+      await unlock;
+    });
+    await Promise.race([locked, holder]);
+    let finish!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      const operator = withGuestDeliveryBudget(
+        (admission) =>
+          reach.sendManagerReply(123, user, "test", clientId, provider, admission).finally(finish),
+        300,
+        "test reply",
+      );
+      await expect(operator).rejects.toMatchObject({ deliveryFailure: "temporary" });
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await holder;
+      await settled;
+    }
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it("still records a confirmed refusal if there is no newer evidence", async () => {
     const user = 3102;
     const clientId = await client(user);
