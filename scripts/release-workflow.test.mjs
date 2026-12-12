@@ -135,3 +135,21 @@ describe("CI smoke diagnostics", () => {
     assert.ok(artifactIndex > stopIndex, "artifacts must upload after server cleanup");
   });
 });
+
+describe("visual smoke profile contract", () => {
+  it("uses a fresh public UUID from the disposable CI database", () => {
+    const ci = readWorkflow(".github/workflows/ci.yml");
+    const preview = readWorkflow(".github/workflows/preview.yml");
+    const screenshots = readWorkflow("scripts/screenshots.mjs");
+    const seed = readWorkflow("scripts/seed-visual-smoke.sql");
+    assert.match(ci, /job\.services\.postgres\.id/);
+    assert.match(ci, /psql .* -d vhc_test/);
+    assert.match(ci, /seed-visual-smoke\.sql[\s\S]*--profile-id="\$profile_id"/);
+    assert.match(seed, /INSERT INTO profiles[\s\S]*'published',FALSE[\s\S]*RETURNING id/);
+    assert.match(screenshots, /\x60\/profiles\/\$\{profileId\}\x60/);
+    assert.match(screenshots, /\x60\/book\/\$\{profileId\}\x60/);
+    assert.doesNotMatch(preview, /seed-visual-smoke|--profile-id=/);
+    assert.match(screenshots, /\/chats\/00000000-0000-4000-8000-000000000001/);
+    assert.doesNotMatch(screenshots, /\/chats\/c1/);
+  });
+});

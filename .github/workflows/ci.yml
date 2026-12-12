@@ -95,10 +95,15 @@ jobs:
       - if: failure()
         run: cat server.log || true
       - name: Visual/layout smoke matrix
+        env:
+          VISUAL_SMOKE_POSTGRES: ${{ job.services.postgres.id }}
         run: |
+          test -n "$VISUAL_SMOKE_POSTGRES"
+          profile_id="$(docker exec -i "$VISUAL_SMOKE_POSTGRES" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d vhc_test < scripts/seed-visual-smoke.sql)"
+          test -n "$profile_id"
           mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save --ignore-scripts playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
-          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl
+          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl --profile-id="$profile_id"
       - name: Stop smoke server
         if: always()
         run: |

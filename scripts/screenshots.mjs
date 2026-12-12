@@ -9,18 +9,30 @@ const base = args.shift();
 const out = args.shift();
 const assertLayout = args.includes("--assert");
 const includeRtl = args.includes("--rtl");
-if (!base || !out) throw new Error("Usage: screenshots.mjs <base> <out> [--assert] [--rtl]");
+if (!base || !out) {
+  throw new Error("Usage: screenshots.mjs <base> <out> [--assert] [--rtl] [--profile-id=<uuid>]");
+}
+const profileArgs = args.filter((arg) => arg.startsWith("--profile-id="));
+const profileId = profileArgs.length ? profileArgs[0].slice("--profile-id=".length) : "p1";
+if (
+  profileArgs.length > 1 ||
+  (profileArgs.length === 1 && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(profileId))
+) {
+  throw new Error("Expected one valid synthetic profile UUID");
+}
+const origin = new URL(base).origin;
 const pages = [
   "/",
   "/profiles",
-  "/profiles/p1",
+  `/profiles/${profileId}`,
   "/match",
   "/premium",
   "/me",
   "/watchlist",
   "/chats",
-  "/chats/c1",
-  "/book/p1",
+  // Anonymous negative case: syntactically valid ID, no seeded private data.
+  "/chats/00000000-0000-4000-8000-000000000001",
+  `/book/${profileId}`,
   "/cities",
   "/cities/moscow",
   "/services",
@@ -55,11 +67,20 @@ for (const [name, vp, rtl] of variants) {
   });
   const page = await ctx.newPage();
   const errors = [];
+  const httpDiagnostics = [];
+  let currentPath = "";
+  page.on("response", (response) => {
+    if (response.status() < 400) return;
+    const url = new URL(response.url());
+    const path = url.origin === origin ? url.pathname : "(external origin)";
+    httpDiagnostics.push(`[${currentPath}] HTTP ${response.status()} ${response.request().method()} ${path}`);
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`console: ${message.text()}`);
   });
   for (const p of pages) {
+    currentPath = p;
     try {
       const response = await page.goto(base + p, { waitUntil: "networkidle" });
       if (!response || response.status() >= 400) {
@@ -110,7 +131,7 @@ for (const [name, vp, rtl] of variants) {
     await page.screenshot({ path: file, fullPage: true });
     console.log("shot", file);
   }
-  if (errors.length) failures.push(`[${name}] page errors:\n${errors.join("\n")}`);
+  if (errors.length) failures.push(`[${name}] page errors:\n${[...errors, ...httpDiagnostics].join("\n")}`);
   await ctx.close();
 }
 await browser.close();
