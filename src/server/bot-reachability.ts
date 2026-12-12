@@ -31,6 +31,7 @@ export async function observeBotReachability(
   state: BotReachState,
   source: string,
   at = new Date(),
+  attemptStartedAt: Date | null = null,
 ): Promise<boolean> {
   if (!dbAvailable() || !botId || userId <= 0) return false;
   await ensureBotReachability();
@@ -43,6 +44,8 @@ export async function observeBotReachability(
         blocked_at = CASE WHEN EXCLUDED.state = 'blocked'
           THEN COALESCE(bot_chat_reachability.blocked_at, EXCLUDED.blocked_at) ELSE NULL END
       WHERE bot_chat_reachability.observed_at <= EXCLUDED.observed_at
+        AND (CAST(${attemptStartedAt} AS TIMESTAMPTZ) IS NULL
+          OR bot_chat_reachability.observed_at < CAST(${attemptStartedAt} AS TIMESTAMPTZ))
         AND NOT (bot_chat_reachability.state = 'blocked' AND EXCLUDED.state IN ('chat_not_found', 'deactivated'))
       RETURNING state`;
     // Compatibility display for the primary bot only. Mirrors cannot change it.
@@ -94,10 +97,15 @@ export function logReplyDelivery(
   );
 }
 
-export async function observeDeliveryFailure(botId: number | null, userId: number, error: unknown) {
+export async function observeDeliveryFailure(
+  botId: number | null,
+  userId: number,
+  error: unknown,
+  attemptStartedAt: Date | null = null,
+) {
   const kind = deliveryFailureOf(error);
   if (kind === "blocked" || kind === "chat_not_found" || kind === "deactivated")
-    await observeBotReachability(botId, userId, kind, "telegram-api");
+    await observeBotReachability(botId, userId, kind, "telegram-api", new Date(), attemptStartedAt);
   return kind;
 }
 
@@ -113,15 +121,28 @@ export async function sendManagerReply<T>(
     throw new ConfirmedBotBlock();
   }
   logReplyDelivery(botId, userId, route, true, "started", clientId);
+  // A network receipt is about this attempt. It may arrive after a newer
+  // inbound update for the same bot and guest, which must remain authoritative.
+  const attemptStartedAt = new Date();
   try {
     const result = await send();
-    await observeBotReachability(botId, userId, "active", "telegram-api").catch(() => {});
+    await observeBotReachability(
+      botId,
+      userId,
+      "active",
+      "telegram-api",
+      new Date(),
+      attemptStartedAt,
+    ).catch(() => {});
     logReplyDelivery(botId, userId, route, true, "delivered", clientId);
     return result;
   } catch (e) {
-    const kind: DeliveryFailure = await observeDeliveryFailure(botId, userId, e).catch(() =>
-      deliveryFailureOf(e),
-    );
+    const kind: DeliveryFailure = await observeDeliveryFailure(
+      botId,
+      userId,
+      e,
+      attemptStartedAt,
+    ).catch(() => deliveryFailureOf(e));
     logReplyDelivery(botId, userId, route, true, kind, clientId);
     throw e;
   }
