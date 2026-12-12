@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTimeout } from "@/bot/relay-queue";
+import { withGuestDeliveryBudget } from "@/bot/guest-delivery";
 
 const mock = vi.hoisted(() => ({
   sql: Object.assign(vi.fn(), { begin: vi.fn() }),
@@ -56,6 +57,35 @@ describe("manager reply provider acknowledgement", () => {
       }
     },
   );
+
+  it("does not start a send if the reachability read finishes after the manager deadline", async () => {
+    vi.useFakeTimers();
+    const readStarted = deferred<void>();
+    const reachability = deferred<[]>();
+    try {
+      mock.sql.mockImplementationOnce(() => {
+        readStarted.resolve(undefined);
+        return reachability.promise;
+      });
+      const send = vi.fn(async () => ({ message_id: 51 }));
+      const reply = withGuestDeliveryBudget(
+        (admission) => sendManagerReply(123, 42, "test", "client", send, admission),
+        4000,
+        "reply",
+      );
+      const expired = expect(reply).rejects.toMatchObject({ deliveryFailure: "temporary" });
+      await readStarted.promise;
+      await vi.advanceTimersByTimeAsync(4000);
+      await expired;
+      reachability.resolve([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(send).not.toHaveBeenCalled();
+      expect(mock.sql.begin).not.toHaveBeenCalled();
+    } finally {
+      reachability.resolve([]);
+      vi.useRealTimers();
+    }
+  });
 
   it("does not claim delivery or start a reachability write without a provider receipt", async () => {
     vi.useFakeTimers();

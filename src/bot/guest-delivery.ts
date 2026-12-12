@@ -2,8 +2,21 @@ import type { Api } from "grammy";
 import { deliveryFailureOf } from "@/lib/bot-reachability";
 import { logReplyDelivery, otherActiveBots, sendManagerReply } from "@/server/bot-reachability";
 import { botApiFor } from "./bot-apis";
+import { withTimeout } from "./relay-queue";
 
 export type GuestDelivery<T> = { sent: T; api: Api; botId: number; viaUsername?: string };
+
+/** Expiry fences new provider attempts. An already issued request is not recalled. */
+export function withGuestDeliveryBudget<T>(
+  deliver: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  const controller = new AbortController();
+  return withTimeout(deliver(controller.signal), timeoutMs, label, (error) =>
+    controller.abort(Object.assign(error, { deliveryFailure: "temporary" as const })),
+  );
+}
 
 /**
  * Deliver a manager's message to a guest. First through the manager's own bot;
@@ -19,24 +32,36 @@ export async function deliverToGuest<T>(
   route: string,
   clientId: string,
   send: (api: Api, own: boolean) => (() => Promise<T>) | null,
+  admission?: AbortSignal,
 ): Promise<GuestDelivery<T>> {
+  admission?.throwIfAborted();
   try {
-    const sent = await sendManagerReply(me.id, guestChat, route, clientId, send(me.api, true)!);
+    const sent = await sendManagerReply(
+      me.id,
+      guestChat,
+      route,
+      clientId,
+      send(me.api, true)!,
+      admission,
+    );
     return { sent, api: me.api, botId: me.id };
   } catch (first) {
+    admission?.throwIfAborted();
     const kind = deliveryFailureOf(first);
     if (kind !== "chat_not_found" && kind !== "blocked") throw first;
     const others = await otherActiveBots(guestChat, me.id).catch(() => []);
     for (const botId of others) {
+      admission?.throwIfAborted();
       const entry = botApiFor(botId);
       if (!entry) continue;
       const attempt = send(entry.api, false);
       if (!attempt) continue;
       try {
-        const sent = await sendManagerReply(botId, guestChat, route, clientId, attempt);
+        const sent = await sendManagerReply(botId, guestChat, route, clientId, attempt, admission);
         logReplyDelivery(botId, guestChat, route, true, "delivered_via_other_bot", clientId);
         return { sent, api: entry.api, botId, viaUsername: entry.username() };
       } catch (alternate) {
+        admission?.throwIfAborted();
         const failed = deliveryFailureOf(alternate);
         // A lost acknowledgement may hide an accepted send. Do not retry on a different bot.
         if (failed !== "blocked" && failed !== "chat_not_found" && failed !== "deactivated")

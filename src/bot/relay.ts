@@ -6,7 +6,7 @@ import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db"
 import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
 import { leadGuestBlockedAt } from "@/server/guest-reach";
 import { logReplyDelivery } from "@/server/bot-reachability";
-import { deliverToGuest, viaOtherBot } from "./guest-delivery";
+import { deliverToGuest, viaOtherBot, withGuestDeliveryBudget } from "./guest-delivery";
 import { deliveryFailureText } from "@/lib/bot-reachability";
 import {
   ackedRecently,
@@ -684,26 +684,28 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       // The manager's message lives in their chat with this bot, so another
       // bot can only resend its text, never copy it.
       const msgText: string | undefined = ctx.message.text;
-      const delivery = await withTimeout(
-        deliverToGuest<any>(
-          { id: ctx.me.id, api: ctx.api },
-          guestChat,
-          "manager_reply",
-          client.id,
-          (api, own) =>
-            own
-              ? () =>
-                  api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
-                    reply_markup: markup,
-                  })
-              : msgText
+      const delivery = await withGuestDeliveryBudget(
+        (admission) =>
+          deliverToGuest<any>(
+            { id: ctx.me.id, api: ctx.api },
+            guestChat,
+            "manager_reply",
+            client.id,
+            (api, own) =>
+              own
                 ? () =>
-                    api.sendMessage(guestChat, msgText, {
-                      entities: ctx.message.entities,
+                    api.copyMessage(guestChat, ctx.chat.id, ctx.message.message_id, {
                       reply_markup: markup,
                     })
-                : null,
-        ),
+                : msgText
+                  ? () =>
+                      api.sendMessage(guestChat, msgText, {
+                        entities: ctx.message.entities,
+                        reply_markup: markup,
+                      })
+                  : null,
+            admission,
+          ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "manager reply",
       );
@@ -1215,14 +1217,16 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     let deliveryError: unknown;
     let viaUsername: string | undefined;
     try {
-      const delivery = await withTimeout(
-        deliverToGuest<any>(
-          { id: ctx.me.id, api: ctx.api },
-          guestChat,
-          "ai_suggestion",
-          clientId,
-          (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
-        ),
+      const delivery = await withGuestDeliveryBudget(
+        (admission) =>
+          deliverToGuest<any>(
+            { id: ctx.me.id, api: ctx.api },
+            guestChat,
+            "ai_suggestion",
+            clientId,
+            (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
+            admission,
+          ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "ai suggestion send",
       );
@@ -1383,14 +1387,16 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     );
     let viaUsername: string | undefined;
     try {
-      const delivery = await withTimeout(
-        deliverToGuest<any>(
-          { id: ctx.me.id, api: ctx.api },
-          guestChat,
-          "quick_reply",
-          clientId,
-          (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
-        ),
+      const delivery = await withGuestDeliveryBudget(
+        (admission) =>
+          deliverToGuest<any>(
+            { id: ctx.me.id, api: ctx.api },
+            guestChat,
+            "quick_reply",
+            clientId,
+            (api) => () => api.sendMessage(guestChat, text, { reply_markup: markup }),
+            admission,
+          ),
         TELEGRAM_CALL_TIMEOUT_MS,
         "quick reply",
       );

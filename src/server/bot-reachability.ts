@@ -118,8 +118,12 @@ export async function sendManagerReply<T>(
   route: string,
   clientId: string,
   send: () => Promise<T>,
+  admission?: AbortSignal,
 ): Promise<T> {
-  if (await botBlockedAt(userId, botId)) {
+  admission?.throwIfAborted();
+  const blockedAt = await botBlockedAt(userId, botId);
+  admission?.throwIfAborted();
+  if (blockedAt) {
     logReplyDelivery(botId, userId, route, false, "confirmed_block", clientId);
     throw new ConfirmedBotBlock();
   }

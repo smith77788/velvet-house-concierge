@@ -3,15 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   attempted: [] as number[],
+  otherActiveBots: vi.fn(async () => [2, 3]),
   failures: new Map<number, unknown>(),
   audit: vi.fn(),
 }));
 
 vi.mock("@/server/bot-reachability", () => ({
-  otherActiveBots: async () => [2, 3],
+  otherActiveBots: mocks.otherActiveBots,
   logReplyDelivery: mocks.audit,
-  sendManagerReply: async (bot: number, _guest: number, _route: string, _client: string,
-    send: () => Promise<unknown>) => {
+  sendManagerReply: async (
+    bot: number,
+    _guest: number,
+    _route: string,
+    _client: string,
+    send: () => Promise<unknown>,
+  ) => {
     mocks.attempted.push(bot);
     if (mocks.failures.has(bot)) throw mocks.failures.get(bot);
     return await send();
@@ -21,17 +27,24 @@ vi.mock("./bot-apis", () => ({
   botApiFor: (id: number) => ({ api: {} as Api, username: () => "fixture" + id }),
 }));
 
-import { deliverToGuest } from "./guest-delivery";
+import { deliverToGuest, withGuestDeliveryBudget } from "./guest-delivery";
 
 const blocked = { error_code: 403, description: "Forbidden: bot was blocked by the user" };
 const missing = { error_code: 400, description: "Bad Request: chat not found" };
-const deliver = () =>
-  deliverToGuest({ id: 1, api: {} as Api }, 42, "operator-fixture", "request-fixture",
-    (_api, own) => async () => own ? "own" : "alternate");
+const deliver = (admission?: AbortSignal) =>
+  deliverToGuest(
+    { id: 1, api: {} as Api },
+    42,
+    "operator-fixture",
+    "request-fixture",
+    (_api, own) => async () => (own ? "own" : "alternate"),
+    admission,
+  );
 
 describe("manager reply alternate acknowledgement", () => {
   beforeEach(() => {
     mocks.attempted.length = 0;
+    mocks.otherActiveBots.mockReset().mockResolvedValue([2, 3]);
     mocks.failures.clear();
     mocks.audit.mockClear();
   });
@@ -69,6 +82,32 @@ describe("manager reply alternate acknowledgement", () => {
     mocks.failures.set(3, blocked);
     await expect(deliver()).rejects.toBe(blocked);
     expect(mocks.attempted).toEqual([1, 2, 3]);
+  });
+
+  it("does not attempt a different route after the deadline expires during lookup", async () => {
+    vi.useFakeTimers();
+    let finishLookup!: (ids: number[]) => void;
+    try {
+      mocks.failures.set(1, blocked);
+      mocks.otherActiveBots.mockImplementationOnce(
+        () =>
+          new Promise<number[]>((resolve) => {
+            finishLookup = resolve;
+          }),
+      );
+      const result = withGuestDeliveryBudget(deliver, 4000, "reply");
+      const expired = expect(result).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(4000);
+      await expired;
+      expect(mocks.attempted).toEqual([1]);
+      finishLookup([2, 3]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.attempted).toEqual([1]);
+      expect(mocks.audit).not.toHaveBeenCalled();
+    } finally {
+      finishLookup?.([]);
+      vi.useRealTimers();
+    }
   });
 
   it("returns successful primary replies without a fallback", async () => {
