@@ -18,6 +18,8 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let msgId = 100;
   let progressFailure: { recipient: number; reason: unknown } | null = null;
 
+  let inviteFailure: { recipient: number; errorCode?: number; description: string } | null = null;
+
   const to = (chat: number) => calls.filter((c) => c.payload.chat_id === chat);
   const sent = (chat: number) =>
     to(chat)
@@ -86,7 +88,21 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
     });
     bot.api.config.use(async (_prev, method, payload) => {
       const id = msgId++;
-      calls.push({ method, payload: payload as Record<string, unknown>, id });
+      const data = payload as Record<string, unknown>;
+      calls.push({ method, payload: data, id });
+      if (
+        inviteFailure &&
+        method === "sendMessage" &&
+        data.chat_id === inviteFailure.recipient &&
+        String(data.text).includes("private chat")
+      ) {
+        if (!inviteFailure.errorCode) throw undefined;
+        return {
+          ok: false,
+          error_code: inviteFailure.errorCode,
+          description: inviteFailure.description,
+        } as never;
+      }
       const result =
         method.startsWith("send") || method === "copyMessage"
           ? { message_id: id, date: 0, chat: { id: 0, type: "private" } }
@@ -204,7 +220,66 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       .filter((c) => c.method === "answerCallbackQuery")
       .map((c) => String(c.payload.text ?? ""));
     expect(toasts.at(-1)).toMatch(/уже разрешён/);
+    const { sql } = await import("@/server/db");
+    const { directChatInvite } = await import("./relay");
+    const invitation = directChatInvite("en", `u${ADMIN}`, undefined, ADMIN).plain;
+    const [stored] = await sql()`SELECT count(*)::int AS count FROM client_messages
+      WHERE client_id = ${clientId} AND direction = 'out' AND text = ${invitation}`;
+    expect(stored.count).toBe(1);
   });
+
+  it.each([
+    [6301, 429, "Too Many Requests", "Доставка ссылки не подтверждена"],
+    [6302, 400, "Bad Request: chat not found", "Блокировка не подтверждена"],
+    [
+      6303,
+      403,
+      "Forbidden: bot was blocked by the user",
+      "Telegram подтвердил блокировку этого бота",
+    ],
+    [6304, undefined, "", "Доставка ссылки не подтверждена"],
+    [6305, 403, "Forbidden: not enough rights", "Блокировка не подтверждена"],
+    [6306, 403, "Forbidden: user is deactivated", "аккаунт клиента деактивирован"],
+  ] as const)(
+    "the invitation reports only confirmed delivery evidence for guest %i",
+    async (guest, errorCode, description, expected) => {
+      await text(guest, "Synthetic private-chat request");
+      const { findClientIdByTg } = await import("@/server/crm");
+      const { clientBrief } = await import("@/server/dialogs");
+      const { sql } = await import("@/server/db");
+      const clientId = (await findClientIdByTg(guest))!;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        inviteFailure = {
+          recipient: guest,
+          errorCode,
+          description: description + " SYNTHETIC_PROVIDER_PRIVATE",
+        };
+        const before = calls.length;
+        await press(ADMIN, `dlg:allow:${clientId}`);
+        const effects = calls.slice(before);
+        expect(
+          effects.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest),
+        ).toHaveLength(1);
+        const ack = effects.filter((c) => c.method === "answerCallbackQuery");
+        expect(ack).toHaveLength(1);
+        expect(ack[0].payload.text).toContain(expected);
+        expect(ack[0].payload.text).not.toContain("SYNTHETIC_PROVIDER_PRIVATE");
+        expect(warn.mock.calls.flat().map(String).join(" ")).not.toContain(
+          "SYNTHETIC_PROVIDER_PRIVATE",
+        );
+        expect((await clientBrief(clientId))?.direct_allowed_at).toBeNull();
+        const { directChatInvite } = await import("./relay");
+        const invitation = directChatInvite("en", `u${ADMIN}`, undefined, ADMIN).plain;
+        const [stored] = await sql()`SELECT count(*)::int AS count FROM client_messages
+        WHERE client_id = ${clientId} AND direction = 'out' AND text = ${invitation}`;
+        expect(stored.count).toBe(0);
+      } finally {
+        inviteFailure = null;
+        warn.mockRestore();
+      }
+    },
+  );
 
   it.each([undefined, new Error("SYNTHETIC_PRIVATE_PROGRESS")])(
     "a failed progress reply neither blocks an archived message nor logs its raw error (%j)",
