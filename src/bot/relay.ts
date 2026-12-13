@@ -21,7 +21,7 @@ import {
 } from "@/server/dialogs";
 import { markRead, replyContext } from "@/server/dialogs";
 import { fillTemplate } from "@/lib/reply-templates";
-import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
+import { answeringNow, captureAnsweringClear, markAnswering } from "@/server/answering";
 import { llmAvailable } from "@/server/llm";
 import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
@@ -688,6 +688,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await ctx.reply("У этого клиента нет Telegram — ответить через бота нельзя.");
       return;
     }
+    const clearDraft = captureAnsweringClear(client.id, from.id);
     const who = managerLabel(from);
     const info = describeMessage(ctx.message);
     let ok = true;
@@ -747,8 +748,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       author: who,
       delivered: ok,
     });
-    clearAnswering(client.id, from.id);
     if (ok) {
+      clearDraft();
       await withTimeout(
         ctx.api.setMessageReaction(ctx.chat.id, ctx.message.message_id, [
           { type: "emoji", emoji: "👍" },
@@ -1237,6 +1238,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const { clientId } = preview;
     const text = preview.replies[Number(idx)];
     if (!text) return ctx.answerCallbackQuery({ text: "Вариант устарел, запросите заново." });
+    const clearDraft = captureAnsweringClear(clientId, ctx.from.id);
     const c = await clientBrief(clientId);
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
     const who = managerLabel(ctx.from);
@@ -1282,12 +1284,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       author: who,
       delivered: sentId !== null,
     });
-    clearAnswering(clientId, ctx.from.id);
     if (sentId === null)
       return ctx.answerCallbackQuery({
         text: deliveryFailureText(deliveryError, ctx.me.username),
         show_alert: true,
       });
+    clearDraft();
     await ctx.answerCallbackQuery({
       text: viaUsername ? `✅ Отправлено клиенту через @${viaUsername}` : "✅ Отправлено клиенту",
     });
@@ -1426,6 +1428,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       return ctx.answerCallbackQuery({ text: "Вариант устарел, откройте список заново." });
     const { clientId } = preview;
     let deliveryError: unknown;
+    const clearDraft = captureAnsweringClear(clientId, ctx.from.id);
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
@@ -1479,7 +1482,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       });
       return;
     }
-    clearAnswering(clientId, ctx.from.id);
+    clearDraft();
     await ctx.answerCallbackQuery({
       text: viaUsername ? `✅ Отправлено клиенту через @${viaUsername}` : "✅ Отправлено клиенту",
     });
