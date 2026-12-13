@@ -62,6 +62,9 @@ jobs:
         run: bun run test -- --project=db
       - name: Build
         run: bun run build
+        env:
+          # The SSR bundle exceeds Node 20's default 2 GiB heap on this runner.
+          NODE_OPTIONS: --max-old-space-size=3072
       - name: Static accessibility gate
         run: node qa/accessibility-static.mjs
       - name: Smoke test
