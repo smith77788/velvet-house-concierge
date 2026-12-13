@@ -197,8 +197,13 @@ export async function sendFromApp(
       reply_markup: keyboard,
     });
     if (!sent?.message_id) return false;
-    // A Reply to it speaks for the other side of the conversation.
-    await rememberChatRelay(to, sent.message_id, chat.id, side === "client" ? "model" : "client");
+    // A Reply to it speaks for the other side of the conversation. Failure to
+    // save that link does not undo Telegram's acceptance or justify a resend.
+    try {
+      await rememberChatRelay(to, sent.message_id, chat.id, side === "client" ? "model" : "client");
+    } catch {
+      console.warn("[model-chat] Telegram accepted the app message; Reply link was not saved");
+    }
     return true;
   };
   for (const to of side === "client" ? responders(chat) : [chat.client_tg_id]) {
