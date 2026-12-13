@@ -145,6 +145,19 @@ describe("manager quick reply preview binding", () => {
     expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ text: "First Original" }));
   });
 
+  it("admits only one delivery for concurrent taps on the same preview", async () => {
+    const bot = setup();
+    const { callback } = await bot.quick("Once", "Original");
+    await Promise.all([bot.tap(callback), bot.tap(callback)]);
+    expect(deps.sent).toHaveBeenCalledExactlyOnceWith(123, "Once", expect.any(Object));
+    expect(deps.store).toHaveBeenCalledTimes(1);
+    await bot.tap(callback);
+    expect(deps.sent).toHaveBeenCalledTimes(1);
+    const newPreview = await bot.quick("Explicit new reply", "Original");
+    await bot.tap(newPreview.callback);
+    expect(deps.sent).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a preview tapped by another authorized manager", async () => {
     const bot = setup();
     const { callback } = await bot.quick("Original", "Original");
