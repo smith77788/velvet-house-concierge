@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ManagerSummary } from "@/lib/manager-chat.server";
 
+const auth = vi.hoisted(() => ({ ready: true, initData: "signed" }));
+
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
@@ -19,7 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@/lib/telegram", () => ({ haptic: { tap: vi.fn(), select: vi.fn() } }));
 vi.mock("@/lib/use-chat-auth", () => ({
-  useChatAuth: () => ({ ready: true, initData: "signed" }),
+  useChatAuth: () => auth,
   chatTime: () => "12:00",
 }));
 vi.mock("@/lib/i18n", () => ({ useI18n: () => ({ locale: "ru", t: () => "Навигация" }) }));
@@ -74,6 +76,55 @@ describe("manager inbox row", () => {
 });
 
 describe("global chats indicator", () => {
+  it("does not show an earlier launch's cached unread count in a fresh launch", () => {
+    const qc = new QueryClient();
+    const previous = { signedIn: true, chats: [{ unread: 313 }] };
+    qc.setQueryData(["app-chats"], previous);
+    qc.setQueryData(["app-chats", "earlier-signed"], previous);
+    try {
+      const html = renderToStaticMarkup(
+        createElement(QueryClientProvider, { client: qc }, createElement(TabBar)),
+      );
+      expect(html).not.toContain("app-tab-badge");
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it("does not render private unread data while launch authentication is resolving", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["app-chats", ""], { signedIn: true, chats: [{ unread: 3 }] });
+    qc.setQueryData(["manager-chat-summary", ""], data);
+    auth.ready = false;
+    auth.initData = "";
+    try {
+      const html = renderToStaticMarkup(
+        createElement(QueryClientProvider, { client: qc }, createElement(TabBar)),
+      );
+      expect(html).not.toContain("app-tab-badge");
+    } finally {
+      auth.ready = true;
+      auth.initData = "signed";
+      qc.clear();
+    }
+  });
+
+  it("still shows the website conversation count once the cookie path is ready", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["app-chats", ""], { signedIn: true, chats: [{ unread: 3 }] });
+    qc.setQueryData(["manager-chat-summary", ""], data);
+    auth.initData = "";
+    try {
+      const html = renderToStaticMarkup(
+        createElement(QueryClientProvider, { client: qc }, createElement(TabBar)),
+      );
+      expect(html).toContain('aria-label="Чаты: 5"');
+    } finally {
+      auth.initData = "signed";
+      qc.clear();
+    }
+  });
+
   it.each([
     [2, 3, 5],
     [0, 3, 3],
@@ -82,7 +133,7 @@ describe("global chats indicator", () => {
   ])("combines manager=%i and other=%i unread messages", (manager, other, total) => {
     const qc = new QueryClient();
     qc.setQueryData(["manager-chat-summary", "signed"], { ...data, unread: manager });
-    qc.setQueryData(["app-chats"], { signedIn: true, chats: [{ unread: other }] });
+    qc.setQueryData(["app-chats", "signed"], { signedIn: true, chats: [{ unread: other }] });
     const html = renderToStaticMarkup(
       createElement(QueryClientProvider, { client: qc }, createElement(TabBar)),
     );

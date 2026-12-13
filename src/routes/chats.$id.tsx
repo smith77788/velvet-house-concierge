@@ -25,6 +25,7 @@ import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import { useBotLink } from "@/components/site/use-bot-link";
 import { ManagerChatThread } from "@/components/site/ManagerChatThread";
 import { useAppBack } from "@/lib/use-app-back";
+import { appChatListKey } from "@/lib/use-chat-unread";
 
 // One anonymous client ⇄ model conversation inside the app. New messages are
 // polled every few seconds; what is written here also reaches the other side
@@ -119,7 +120,7 @@ function ChatThreadPage() {
   const qc = useQueryClient();
   useAppBack(() => nav({ to: "/chats" }));
   const { initData, ready } = useChatAuth();
-  const key = ["app-chat", id];
+  const key = ["app-chat", initData, id];
   // While a message is on its way, a poll answered before the server stored it
   // would wipe the "sending" bubble and bring it back a moment later.
   const sending = useRef(false);
@@ -213,7 +214,7 @@ function ChatThreadPage() {
         // Back into the field, unless something new has been typed meanwhile.
         setText((cur) => (cur.trim() ? cur : (ctx?.t ?? "")));
       }
-      void qc.invalidateQueries({ queryKey: ["app-chats"] });
+      void qc.invalidateQueries({ queryKey: appChatListKey(initData), exact: true });
     },
     onSettled: () => {
       // Back to polling: this fetch also brings the stored message (or, after

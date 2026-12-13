@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { appChatList } from "@/lib/model-chat.server";
-import { useManagerChatSummary } from "@/lib/use-chat-unread";
+import { appChatListKey, useManagerChatSummary } from "@/lib/use-chat-unread";
 import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
 import { ManagerChatCard } from "@/components/site/ManagerChatCard";
 import { haptic } from "@/lib/telegram";
@@ -30,12 +30,12 @@ function ChatsPage() {
   const T = CHAT_TEXT[locale];
   const { initData, ready } = useChatAuth();
   const q = useQuery({
-    queryKey: ["app-chats"],
+    queryKey: appChatListKey(initData),
     queryFn: () => appChatList({ data: { initData } }),
     enabled: ready,
     refetchInterval: 10_000,
   });
-  const manager = useManagerChatSummary();
+  const manager = useManagerChatSummary({ initData, ready });
 
   return (
     <section className="container-narrow pt-10 md:pt-20 pb-20">
