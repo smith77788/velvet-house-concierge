@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { registerRelay } from "./relay";
 import type { Bot } from "grammy";
+import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 
 const deps = vi.hoisted(() => ({
   suggest: vi.fn(),
@@ -12,12 +13,18 @@ const deps = vi.hoisted(() => ({
 vi.mock("@/server/concierge-ai", () => ({ suggestReplies: deps.suggest, translateText: vi.fn() }));
 vi.mock("@/server/dialogs", () => ({
   clientBrief: vi.fn(async () => ({ tg_user_id: 123, display_name: "Synthetic guest" })),
+  clientForRelay: vi.fn(async () => ({
+    id: client,
+    tg_user_id: 123,
+    display_name: "Synthetic guest",
+  })),
   storeMessage: deps.store,
   replyContext: deps.context,
 }));
 vi.mock("@/server/db", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getSettings: deps.settings,
+  dbAvailable: () => true,
 }));
 vi.mock("@/server/telegram-auth", () => ({ adminIdsWith: () => [] }));
 vi.mock("./guest-lang", () => ({ storedGuestLang: async () => "en" }));
@@ -31,16 +38,19 @@ const client = "11111111-1111-4111-8111-111111111111";
 
 function setup() {
   const routes: Array<[RegExp | string, (ctx: unknown) => Promise<unknown>]> = [];
+  const messageRoutes: Array<(ctx: unknown, next: () => void) => Promise<unknown>> = [];
   const stub = {
     callbackQuery: (route: (typeof routes)[number][0], cb: (typeof routes)[number][1]) =>
       routes.push([route, cb]),
-    on: () => {},
+    on: (route: string, cb: (typeof messageRoutes)[number]) => {
+      if (route === "message") messageRoutes.push(cb);
+    },
     command: () => {},
   };
   deps.suggest.mockReset();
   deps.settings.mockReset();
   deps.context.mockReset();
-  deps.sent.mockClear();
+  deps.sent.mockReset().mockResolvedValue({ message_id: 7 });
   deps.store.mockClear();
   registerRelay(
     stub as unknown as Bot,
@@ -93,7 +103,22 @@ function setup() {
     expect(Buffer.byteLength(callback)).toBeLessThanOrEqual(64);
     return { callback, shown: reply.mock.calls[0][0] };
   }
-  return { tap, preview, quick };
+  async function direct() {
+    await messageRoutes[0](
+      {
+        from: { id: 90, first_name: "Manager" },
+        chat: { id: 90, type: "private" },
+        message: { text: "Answer", message_id: 43, reply_to_message: { message_id: 42 } },
+        me: { id: 42, username: "fixture_bot" },
+        api: { copyMessage: deps.sent, setMessageReaction: async () => {} },
+        reply: async () => {},
+      },
+      () => {
+        throw new Error("direct manager reply fell through");
+      },
+    );
+  }
+  return { tap, preview, quick, direct };
 }
 
 describe("manager AI preview binding", () => {
@@ -202,4 +227,81 @@ describe("manager quick reply preview binding", () => {
       clock.mockRestore();
     }
   });
+});
+
+describe("answering indicator after bot preview delivery", () => {
+  async function opened(kind: string) {
+    const bot = setup();
+    if (kind === "direct reply") return bot.direct;
+    const button =
+      kind === "AI" ? await bot.preview("Answer") : (await bot.quick("Answer", "Guest")).callback;
+    return () => bot.tap(button);
+  }
+
+  it.each(["AI", "quick reply", "direct reply"])(
+    "%s leaves a replacement indicator after delayed delivery",
+    async (kind) => {
+      const deliver = await opened(kind);
+      markAnswering(client, 90, "old");
+      let sent!: () => void;
+      let release!: (receipt: { message_id: number }) => void;
+      const admitted = new Promise<void>((resolve) => {
+        sent = resolve;
+      });
+      const telegram = new Promise<{ message_id: number }>((resolve) => {
+        release = resolve;
+      });
+      deps.sent.mockImplementationOnce(() => {
+        sent();
+        return telegram;
+      });
+      const pending = deliver();
+      await Promise.race([
+        admitted,
+        pending.then(() => {
+          throw new Error("No delivery admitted");
+        }),
+      ]);
+      markAnswering(client, 90, "new");
+      release({ message_id: 8 });
+      await pending;
+      try {
+        expect(answeringNow(client)).toEqual({ managerId: 90, name: "new" });
+        expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ delivered: true }));
+      } finally {
+        clearAnswering(client);
+      }
+    },
+  );
+
+  it.each(["AI", "quick reply", "direct reply"])(
+    "%s preserves the indicator when delivery is refused",
+    async (kind) => {
+      const deliver = await opened(kind);
+      markAnswering(client, 90, "draft still open");
+      deps.sent.mockRejectedValueOnce(new Error("synthetic refusal"));
+      try {
+        await deliver();
+        expect(answeringNow(client)).toEqual({ managerId: 90, name: "draft still open" });
+        expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ delivered: false }));
+      } finally {
+        clearAnswering(client);
+      }
+    },
+  );
+
+  it.each(["AI", "quick reply", "direct reply"])(
+    "%s clears the same indicator after accepted delivery",
+    async (kind) => {
+      const deliver = await opened(kind);
+      markAnswering(client, 90, "original");
+      try {
+        await deliver();
+        expect(answeringNow(client)).toBeNull();
+        expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ delivered: true }));
+      } finally {
+        clearAnswering(client);
+      }
+    },
+  );
 });

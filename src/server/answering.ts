@@ -24,6 +24,15 @@ export function clearAnswering(clientId: string, managerId?: number): void {
   if (m && (managerId === undefined || m.managerId === managerId)) marks.delete(clientId);
 }
 
+/** Clear only the exact draft mark observed before starting an asynchronous reply. */
+export function captureAnsweringClear(clientId: string, managerId: number): () => void {
+  const captured = marks.get(clientId);
+  return () => {
+    if (captured?.managerId === managerId && marks.get(clientId) === captured)
+      marks.delete(clientId);
+  };
+}
+
 /** Someone other than `exceptId` writing to this client now, or null. */
 export function answeringNow(
   clientId: string,
