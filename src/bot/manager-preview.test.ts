@@ -305,3 +305,37 @@ describe("answering indicator after bot preview delivery", () => {
     },
   );
 });
+
+describe("manager reply diagnostics", () => {
+  it.each(["AI", "quick reply", "direct reply"])(
+    "%s does not write opaque provider text to logs",
+    async (kind) => {
+      const bot = setup();
+      const deliver =
+        kind === "direct reply"
+          ? bot.direct
+          : async () =>
+              bot.tap(
+                kind === "AI"
+                  ? await bot.preview("Synthetic reply")
+                  : (await bot.quick("Synthetic reply", "Fixture")).callback,
+              );
+      const privateMarker = "fixture-private-provider-detail";
+      const refused = Object.assign(new Error(privateMarker), {
+        error_code: 429,
+        description: "Too Many Requests: " + privateMarker,
+      });
+      deps.sent.mockRejectedValueOnce(refused);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await deliver();
+        expect(deps.sent).toHaveBeenCalledTimes(1);
+        expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ delivered: false }));
+        expect(warn.mock.calls.flat().join(" ")).not.toContain(privateMarker);
+        expect(warn.mock.calls.flat()).toContain("temporary");
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+});

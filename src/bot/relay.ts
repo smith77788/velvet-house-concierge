@@ -8,7 +8,7 @@ import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
 import { leadGuestBlockedAt } from "@/server/guest-reach";
 import { logReplyDelivery } from "@/server/bot-reachability";
 import { deliverToGuest, viaOtherBot, withGuestDeliveryBudget } from "./guest-delivery";
-import { deliveryFailureText } from "@/lib/bot-reachability";
+import { deliveryFailureOf, deliveryFailureText } from "@/lib/bot-reachability";
 import {
   ackedRecently,
   allowDirect,
@@ -736,7 +736,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     } catch (e) {
       ok = false;
       deliveryError = e;
-      console.warn("[relay] reply to client failed:", (e as Error).message);
+      logManagerReplyFailure("direct", e);
     }
     await storeMessage({
       clientId: client.id,
@@ -1274,7 +1274,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
       deliveryError = e;
-      console.warn("[relay] ai suggestion send failed:", (e as Error).message);
+      logManagerReplyFailure("ai_suggestion", e);
     }
     await storeMessage({
       clientId,
@@ -1464,7 +1464,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       viaUsername = viaOtherBot(delivery, ctx.me.id);
       void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
     } catch (e) {
-      console.warn("[relay] quick reply failed:", (e as Error).message);
+      logManagerReplyFailure("quick_reply", e);
       deliveryError = e;
     }
     await storeMessage({
@@ -1616,6 +1616,24 @@ export function taskReminderText(
 ): string {
   const name = t.display_name || (t.tg_username ? `@${t.tg_username}` : "клиент");
   return `⏰ <b>Напоминание</b> · ${esc(name)}\n${esc(t.text)}`;
+}
+
+/** Log only project-owned categories. Transport diagnostics can contain private data. */
+function logManagerReplyFailure(route: "direct" | "ai_suggestion" | "quick_reply", error: unknown) {
+  let category = "other";
+  try {
+    const observed = deliveryFailureOf(error);
+    if (
+      observed === "blocked" ||
+      observed === "chat_not_found" ||
+      observed === "deactivated" ||
+      observed === "temporary"
+    )
+      category = observed;
+  } catch {
+    // Diagnostics must not interfere with archiving an unconfirmed reply.
+  }
+  console.warn("[relay] manager reply failed:", route, category);
 }
 
 function telegramSendError(error: unknown): SendError {
