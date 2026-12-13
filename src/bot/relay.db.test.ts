@@ -19,6 +19,8 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let progressFailure: { recipient: number; reason: unknown } | null = null;
 
   let inviteFailure: { recipient: number; errorCode?: number; description: string } | null = null;
+  let holdInvite: { recipient: number; wait: Promise<void> } | null = null;
+  let timeoutInvite: { recipient: number; signal?: Pick<AbortSignal, "aborted"> } | null = null;
 
   const to = (chat: number) => calls.filter((c) => c.payload.chat_id === chat);
   const sent = (chat: number) =>
@@ -86,10 +88,34 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
         has_main_web_app: false,
       } as never,
     });
-    bot.api.config.use(async (_prev, method, payload) => {
+    bot.api.config.use(async (_prev, method, payload, signal) => {
       const id = msgId++;
       const data = payload as Record<string, unknown>;
       calls.push({ method, payload: data, id });
+      if (
+        holdInvite &&
+        method === "sendMessage" &&
+        data.chat_id === holdInvite.recipient &&
+        String(data.text).includes("private chat")
+      ) {
+        const wait = holdInvite.wait;
+        holdInvite = null;
+        await wait;
+      }
+      if (
+        timeoutInvite &&
+        method === "sendMessage" &&
+        data.chat_id === timeoutInvite.recipient &&
+        String(data.text).includes("private chat")
+      ) {
+        timeoutInvite.signal = signal;
+        if (!signal) throw new Error("Fixture expected an abort signal");
+        await new Promise<never>((_resolve, reject) => {
+          const fail = () => reject(new Error("Synthetic unanswered transport"));
+          if (signal.aborted) fail();
+          else signal.addEventListener("abort", fail, { once: true });
+        });
+      }
       if (
         inviteFailure &&
         method === "sendMessage" &&
@@ -133,8 +159,8 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   });
 
   afterAll(async () => {
-    const { sql } = await import("@/server/db");
-    await sql().end();
+    const { closeDb } = await import("@/server/db");
+    await closeDb();
   });
 
   it("a corrected message reaches the managers, and a Reply to it answers the guest", async () => {
@@ -227,6 +253,95 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       WHERE client_id = ${clientId} AND direction = 'out' AND text = ${invitation}`;
     expect(stored.count).toBe(1);
   });
+
+  it("two pending invitations to one guest produce just one send and one archived receipt", async () => {
+    const recipient = 6401;
+    const other = 6402;
+    await text(recipient, "Synthetic primary chat");
+    await text(other, "Synthetic unrelated chat");
+    const { findClientIdByTg } = await import("@/server/crm");
+    const { directChatInvite } = await import("./relay");
+    const { sql } = await import("@/server/db");
+    const clientId = (await findClientIdByTg(recipient))!;
+    const otherId = (await findClientIdByTg(other))!;
+    const invites = (guest: number) => sent(guest).filter((t) => /private chat/.test(t));
+    let release!: () => void;
+    holdInvite = {
+      recipient,
+      wait: new Promise<void>((done) => {
+        release = done;
+      }),
+    };
+    const first = press(ADMIN, `dlg:allow:${clientId}`);
+    try {
+      await vi.waitFor(() => expect(invites(recipient)).toHaveLength(1));
+      const [lock] = await sql()`SELECT pg_try_advisory_xact_lock(hashtextextended(
+        ${`direct-invite:${clientId}`}, 173)) AS acquired`;
+      expect(lock.acquired).toBe(false);
+      const before = calls.length;
+      await press(ADMIN, `dlg:allow:${clientId}`);
+      expect(invites(recipient)).toHaveLength(1);
+      const notice = calls.slice(before).find((c) => c.method === "answerCallbackQuery");
+      expect(notice?.payload.text).toContain("уже отправляется");
+      // An invitation to a different client need not wait.
+      await press(ADMIN, `dlg:allow:${otherId}`);
+      expect(invites(other)).toHaveLength(1);
+    } finally {
+      release();
+      holdInvite = null;
+      await first;
+    }
+    await press(ADMIN, `dlg:allow:${clientId}`);
+    expect(invites(recipient)).toHaveLength(1);
+    const invitation = directChatInvite("en", `u${ADMIN}`, undefined, ADMIN).plain;
+    const [stored] = await sql()`SELECT count(*)::int AS count FROM client_messages
+      WHERE client_id = ${clientId} AND direction = 'out' AND text = ${invitation}`;
+    expect(stored.count).toBe(1);
+  });
+
+  it("a confirmed refusal releases the invitation claim, with no automatic resend", async () => {
+    const recipient = 6403;
+    await text(recipient, "Synthetic chat after a refusal");
+    const { findClientIdByTg } = await import("@/server/crm");
+    const { clientBrief } = await import("@/server/dialogs");
+    const clientId = (await findClientIdByTg(recipient))!;
+    const invites = () => sent(recipient).filter((t) => /private chat/.test(t));
+    inviteFailure = { recipient, errorCode: 400, description: "Bad Request: chat not found" };
+    try {
+      await press(ADMIN, `dlg:allow:${clientId}`);
+      expect(invites()).toHaveLength(1);
+      expect((await clientBrief(clientId))?.direct_allowed_at).toBeNull();
+    } finally {
+      inviteFailure = null;
+    }
+    await press(ADMIN, `dlg:allow:${clientId}`);
+    expect(invites()).toHaveLength(2);
+    expect((await clientBrief(clientId))?.direct_allowed_at).not.toBeNull();
+  });
+
+  it("an unanswered invitation times out without marking delivery or resending", async () => {
+    const recipient = 6404;
+    await text(recipient, "Synthetic chat with late transport");
+    const { findClientIdByTg } = await import("@/server/crm");
+    const { clientBrief } = await import("@/server/dialogs");
+    const clientId = (await findClientIdByTg(recipient))!;
+    const before = calls.length;
+    timeoutInvite = { recipient };
+    try {
+      await press(ADMIN, `dlg:allow:${clientId}`);
+      expect(timeoutInvite.signal?.aborted).toBe(true);
+      const effects = calls.slice(before);
+      expect(
+        effects.filter((c) => c.method === "sendMessage" && c.payload.chat_id === recipient),
+      ).toHaveLength(1);
+      expect(effects.find((c) => c.method === "answerCallbackQuery")?.payload.text).toContain(
+        "Доставка ссылки не подтверждена",
+      );
+      expect((await clientBrief(clientId))?.direct_allowed_at).toBeNull();
+    } finally {
+      timeoutInvite = null;
+    }
+  }, 10_000);
 
   it.each([
     [6301, 429, "Too Many Requests", "Доставка ссылки не подтверждена"],
