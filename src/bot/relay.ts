@@ -5,6 +5,7 @@ import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db";
 import { escapeHtml as esc, guestBlockedAlert } from "@/server/inquiry";
+import { withDistributedJobLock } from "@/server/distributed-job-lock";
 import { leadGuestBlockedAt } from "@/server/guest-reach";
 import { logReplyDelivery } from "@/server/bot-reachability";
 import { deliverToGuest, viaOtherBot, withGuestDeliveryBudget } from "./guest-delivery";
@@ -1500,59 +1501,70 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const clientId = ctx.match[1];
-    const c = await clientBrief(clientId);
-    if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
-    // Allowed already (a second tap, another manager): don't send the link twice.
-    if (c.direct_allowed_at) {
-      await ctx.answerCallbackQuery({ text: "Личный диалог уже разрешён." });
+    const result = await withDistributedJobLock(`direct-invite:${clientId}`, async () => {
+      const c = await clientBrief(clientId);
+      if (!c?.tg_user_id) return { text: "У клиента нет Telegram.", allowed: false };
+      if (c.direct_allowed_at) return { text: "Личный диалог уже разрешён.", allowed: true };
+      const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name || "менеджер";
+      const invite = directChatInvite(
+        await storedGuestLang(Number(c.tg_user_id)),
+        ctx.from.first_name ?? "",
+        ctx.from.username,
+        ctx.from.id,
+      );
+      // A queued lock or the guest lookup may outlast the operator's access.
+      if (!(await opts.canAnswer(ctx.from?.id)))
+        return { text: "Недостаточно прав.", allowed: false };
+      try {
+        await ctx.api.sendMessage(
+          Number(c.tg_user_id),
+          invite.html,
+          { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+          AbortSignal.timeout(TELEGRAM_CALL_TIMEOUT_MS),
+        );
+      } catch (e) {
+        const failure = relayFailureCategory(e);
+        console.warn("[relay] allow direct failed:", failure);
+        const text =
+          failure === "blocked"
+            ? "Telegram подтвердил блокировку этого бота. Ссылка не доставлена."
+            : failure === "chat_not_found"
+              ? "У этого бота нет доступа к чату. Блокировка не подтверждена."
+              : failure === "deactivated"
+                ? "Telegram сообщил, что аккаунт клиента деактивирован."
+                : failure === "temporary"
+                  ? "Доставка ссылки не подтверждена. Проверьте диалог перед повтором."
+                  : "Приглашение не подтверждено. Блокировка не подтверждена.";
+        return { text, allowed: false };
+      }
+      try {
+        await allowDirect(clientId, who);
+        await storeMessage({ clientId, direction: "out", text: invite.plain, author: who });
+      } catch (e) {
+        console.warn("[relay] allow direct not saved:", relayFailureCategory(e));
+        return { text: "Ссылка клиенту отправлена, но в карточке не сохранилась.", allowed: false };
+      }
+      return { text: "Клиенту отправлена ссылка на личный чат.", allowed: true };
+    }).catch((e: unknown) => {
+      console.warn("[relay] allow direct lock failed:", relayFailureCategory(e));
+      return null;
+    });
+    if (!result || !dbAvailable()) {
+      await ctx.answerCallbackQuery({
+        text: "Итог приглашения не подтверждён. Проверьте диалог перед повтором.",
+      });
+      return;
+    }
+    if (!result.acquired) {
+      await ctx.answerCallbackQuery({ text: "Приглашение уже отправляется. Проверьте результат." });
+      return;
+    }
+    await ctx.answerCallbackQuery({ text: result.value.text });
+    if (result.value.allowed) {
       await ctx
         .editMessageReplyMarkup({ reply_markup: adminKeyboard(clientId, opts.webAppUrl, true) })
         .catch(() => {});
-      return;
     }
-    const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name || "менеджер";
-    const invite = directChatInvite(
-      await storedGuestLang(Number(c.tg_user_id)),
-      ctx.from.first_name ?? "",
-      ctx.from.username,
-      ctx.from.id,
-    );
-    try {
-      await ctx.api.sendMessage(Number(c.tg_user_id), invite.html, {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-      });
-    } catch (e) {
-      const failure = relayFailureCategory(e);
-      console.warn("[relay] allow direct failed:", failure);
-      const text =
-        failure === "blocked"
-          ? "Telegram подтвердил блокировку этого бота. Ссылка не доставлена."
-          : failure === "chat_not_found"
-            ? "У этого бота нет доступа к чату. Блокировка не подтверждена."
-            : failure === "deactivated"
-              ? "Telegram сообщил, что аккаунт клиента деактивирован."
-              : failure === "temporary"
-                ? "Доставка ссылки не подтверждена. Проверьте диалог перед повтором."
-                : "Приглашение не подтверждено. Блокировка не подтверждена.";
-      await ctx.answerCallbackQuery({ text });
-      return;
-    }
-    try {
-      await allowDirect(clientId, who);
-      await storeMessage({ clientId, direction: "out", text: invite.plain, author: who });
-    } catch (e) {
-      // The guest has the link; only the card's note is missing.
-      console.error("[relay] allow direct not saved:", e);
-      await ctx.answerCallbackQuery({
-        text: "Ссылка клиенту отправлена, но в карточке не сохранилась.",
-      });
-      return;
-    }
-    await ctx.answerCallbackQuery({ text: "Клиенту отправлена ссылка на личный чат." });
-    await ctx
-      .editMessageReplyMarkup({ reply_markup: adminKeyboard(clientId, opts.webAppUrl, true) })
-      .catch(() => {});
   });
 }
 
