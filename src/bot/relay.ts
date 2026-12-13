@@ -1247,6 +1247,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
     );
+    // Claim after async reads and before the first delivery admission.
+    if (aiPreviews.get(key) !== preview || preview.expiresAt <= Date.now())
+      return ctx.answerCallbackQuery({ text: "Вариант устарел, запросите заново." });
+    aiPreviews.delete(key);
     let deliveryError: unknown;
     let viaUsername: string | undefined;
     try {
