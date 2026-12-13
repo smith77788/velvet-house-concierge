@@ -106,6 +106,18 @@ describe("manager AI preview binding", () => {
     expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ text: "First preview" }));
   });
 
+  it("consumes an AI preview once across concurrent and repeated taps", async () => {
+    const bot = setup();
+    const button = await bot.preview("Send once");
+    await Promise.all([bot.tap(button), bot.tap(button)]);
+    await bot.tap(button);
+    expect(deps.sent).toHaveBeenCalledExactlyOnceWith(123, "Send once", expect.any(Object));
+    expect(deps.store).toHaveBeenCalledTimes(1);
+    const fresh = await bot.preview("New explicit reply");
+    await bot.tap(fresh);
+    expect(deps.sent).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses another authorized manager's preview without attempting a send", async () => {
     const bot = setup();
     const button = await bot.preview("Private preview");
