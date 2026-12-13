@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { GrammyError, InlineKeyboard, type Bot, type Context } from "grammy";
 import { dbAvailable, getProfileById, sql } from "@/server/db";
 import { addTask, updateClient } from "@/server/crm";
 import { assignManager } from "@/server/crm-plus";
@@ -17,7 +17,7 @@ import {
 import { storedGuestLang } from "./guest-lang";
 import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
 import { welcomeEnabled } from "@/server/welcome";
-import { isUnreachableError } from "./delivery-status";
+import { deliveryFailureOf } from "@/lib/bot-reachability";
 import { isFreshProfile } from "@/lib/freshness";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
@@ -150,33 +150,32 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
       ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
       : undefined;
     try {
-      // A rejected Web App button must not cost the message itself; a person
-      // who blocked the bot is not tried twice.
-      await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) =>
-        open && !isUnreachableError(e) ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
-      );
+      await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) => {
+        // Retry only when Telegram explicitly rejected the optional keyboard.
+        // Lost responses and local recording failures do not prove non-delivery.
+        const keyboardRejected =
+          e instanceof GrammyError &&
+          e.error_code === 400 &&
+          /^(?:Bad Request:\s*)?(?:BUTTON_(?:TYPE|URL)_INVALID|WEB_APP_URL_INVALID)$/i.test(
+            e.description.trim(),
+          );
+        if (!open || !keyboardRejected) throw e;
+        return sendToGuest(ctx.api, tgId, text);
+      });
       return true;
     } catch (e) {
-      if (isUnreachableError(e)) {
-        // Status «заблокировал бота» is written by deliveryStatus; say it plainly
-        // and take the buttons that can't work any more off the alert.
-        await ctx
-          .answerCallbackQuery({
-            text: "Клиент заблокировал бота или удалил аккаунт: сообщение не дойдёт. Статус виден в карточке клиента.",
-            show_alert: true,
-          })
-          .catch(() => {});
-        if (!alreadyNoted(ctx, BLOCKED_NOTE))
-          await note(ctx, `${BLOCKED_NOTE} · сообщение не доставлено`);
-        return false;
-      }
-      console.warn("[new-user] message to guest failed:", (e as Error).message);
-      await ctx
-        .answerCallbackQuery({
-          text: "Не получилось отправить, Telegram не ответил. Нажмите ещё раз через минуту.",
-          show_alert: true,
-        })
-        .catch(() => {});
+      const kind = deliveryFailureOf(e);
+      const text = {
+        blocked: "Подтверждена блокировка этого бота. Сообщение не отправлено.",
+        deactivated: "Аккаунт клиента деактивирован. Сообщение не отправлено.",
+        chat_not_found: "Telegram не дал доступ к чату. Причина недоступности не подтверждена.",
+        temporary: "Доставка не подтверждена. Проверьте историю перед повторной отправкой.",
+        other: "Telegram отклонил отправку. Блокировка не подтверждена.",
+      }[kind];
+      console.warn("[new-user] guest send not confirmed:", kind);
+      await ctx.answerCallbackQuery({ text, show_alert: true }).catch(() => {});
+      if (kind === "blocked" && !alreadyNoted(ctx, BLOCKED_NOTE))
+        await note(ctx, `${BLOCKED_NOTE} · сообщение не доставлено`);
       return false;
     }
   };
