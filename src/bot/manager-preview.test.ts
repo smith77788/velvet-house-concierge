@@ -4,6 +4,8 @@ import type { Bot } from "grammy";
 
 const deps = vi.hoisted(() => ({
   suggest: vi.fn(),
+  settings: vi.fn(),
+  context: vi.fn(),
   sent: vi.fn(async () => ({ message_id: 7 })),
   store: vi.fn(async () => {}),
 }));
@@ -11,6 +13,11 @@ vi.mock("@/server/concierge-ai", () => ({ suggestReplies: deps.suggest, translat
 vi.mock("@/server/dialogs", () => ({
   clientBrief: vi.fn(async () => ({ tg_user_id: 123, display_name: "Synthetic guest" })),
   storeMessage: deps.store,
+  replyContext: deps.context,
+}));
+vi.mock("@/server/db", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getSettings: deps.settings,
 }));
 vi.mock("@/server/telegram-auth", () => ({ adminIdsWith: () => [] }));
 vi.mock("./guest-lang", () => ({ storedGuestLang: async () => "en" }));
@@ -31,6 +38,8 @@ function setup() {
     command: () => {},
   };
   deps.suggest.mockReset();
+  deps.settings.mockReset();
+  deps.context.mockReset();
   deps.sent.mockClear();
   deps.store.mockClear();
   registerRelay(
@@ -73,7 +82,18 @@ function setup() {
     return callback;
   }
 
-  return { tap, preview };
+  async function quick(phrase: string, name: string, manager = 90) {
+    deps.settings.mockResolvedValue({ crm_templates: JSON.stringify([phrase]) });
+    deps.context.mockResolvedValue({ name });
+    const { reply } = await tap("qr:l:" + client, manager);
+    const opts = reply.mock.calls[0][1] as {
+      reply_markup: { inline_keyboard: Array<Array<{ callback_data: string }>> };
+    };
+    const callback = opts.reply_markup.inline_keyboard[0][0].callback_data;
+    expect(Buffer.byteLength(callback)).toBeLessThanOrEqual(64);
+    return { callback, shown: reply.mock.calls[0][0] };
+  }
+  return { tap, preview, quick };
 }
 
 describe("manager AI preview binding", () => {
@@ -106,6 +126,51 @@ describe("manager AI preview binding", () => {
       clock.mockReturnValue(10_000 + 15 * 60 * 1000);
       await bot.tap(button);
       await bot.tap("ai:ss:" + client + ":0");
+      expect(deps.sent).not.toHaveBeenCalled();
+      expect(deps.store).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
+describe("manager quick reply preview binding", () => {
+  it("uses the shown phrase after both the template and its context change", async () => {
+    const bot = setup();
+    const first = await bot.quick("First {имя}", "Original");
+    expect(first.shown).toContain("First Original");
+    await bot.quick("Reordered {имя}", "New", 91);
+    await bot.tap(first.callback);
+    expect(deps.sent).toHaveBeenCalledExactlyOnceWith(123, "First Original", expect.any(Object));
+    expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ text: "First Original" }));
+  });
+
+  it("refuses a preview tapped by another authorized manager", async () => {
+    const bot = setup();
+    const { callback } = await bot.quick("Original", "Original");
+    await bot.tap(callback, 91);
+    expect(deps.sent).not.toHaveBeenCalled();
+    expect(deps.store).not.toHaveBeenCalled();
+  });
+
+  it("refuses a preview opened in another bot registration", async () => {
+    const original = setup();
+    const otherBot = setup();
+    const { callback } = await original.quick("Original", "Original");
+    await otherBot.tap(callback);
+    expect(deps.sent).not.toHaveBeenCalled();
+    expect(deps.store).not.toHaveBeenCalled();
+  });
+
+  it("refuses a previous deployment's button and an expired preview", async () => {
+    const bot = setup();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(10_000);
+      const { callback } = await bot.quick("Original", "Original");
+      clock.mockReturnValue(10_000 + 15 * 60 * 1000);
+      await bot.tap(callback);
+      await bot.tap("qr:s:" + client + ":0");
       expect(deps.sent).not.toHaveBeenCalled();
       expect(deps.store).not.toHaveBeenCalled();
     } finally {

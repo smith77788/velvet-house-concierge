@@ -107,14 +107,20 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
     f: Awaited<ReturnType<typeof fixture>>,
     mode: "manual" | "quick",
   ) {
+    const firstCall = calls.length;
     await press(botId, `lead:${mode === "manual" ? "reply" : "qr"}:${f.leadId}`);
     if (mode === "quick") {
-      if (
-        calls.some((c) =>
-          String(JSON.stringify(c.payload.reply_markup)).includes(`qr:s:${f.clientId}`),
-        )
-      )
-        await press(botId, `qr:s:${f.clientId}:0`);
+      const button = calls
+        .slice(firstCall)
+        .filter((c) => c.bot === botId && c.payload.chat_id === ADMIN)
+        .flatMap((c) => {
+          const markup = c.payload.reply_markup as
+            { inline_keyboard?: Array<Array<{ callback_data?: string }>> } | undefined;
+          return markup?.inline_keyboard?.flat() ?? [];
+        })
+        .map((b) => b.callback_data)
+        .find((data) => data?.startsWith("qr:s:"));
+      if (button) await press(botId, button);
     } else {
       const prompt = calls
         .filter(
