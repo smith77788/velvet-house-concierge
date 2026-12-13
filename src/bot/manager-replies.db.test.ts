@@ -168,9 +168,9 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
         expect(feedback()).toContain("заблокировал");
       });
       for (const [code, description, text] of [
-        [400, "Bad Request: chat not found", "Не блокировка"],
+        [400, "Bad Request: chat not found", `Telegram не дал доступ к чату для @test_${botId}. Причина недоступности не подтверждена.`],
         [503, "Unavailable", "Временный сбой"],
-        [403, "Forbidden: bot was blocked by the user", "Клиент заблокировал"],
+        [403, "Forbidden: bot was blocked by the user", `Есть подтверждение блокировки @test_${botId}. Доставка через других ботов не подтверждена.`],
       ] as const)
         it(`${botId}/${mode}: classifies ${code} and preserves unanswered status`, async () => {
           const f = await fixture();
@@ -178,6 +178,8 @@ describe.skipIf(!URL)("manager replies use the sending bot's confirmed reachabil
           await reply(botId, f, mode);
           expect(outgoing(f.user)).toHaveLength(1);
           expect(feedback()).toContain(text);
+          expect(feedback()).toContain("Ответ сохранён");
+          expect(feedback()).not.toMatch(/не запускал|нажал\s+Start/i);
           expect(!!(await reach.botBlockedAt(f.user, botId))).toBe(code === 403);
           const [incoming] =
             await db.sql()`SELECT read_at FROM client_messages WHERE client_id = ${f.clientId} AND direction = 'in'`;
