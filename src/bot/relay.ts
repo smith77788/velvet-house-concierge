@@ -1512,6 +1512,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         ctx.from.username,
         ctx.from.id,
       );
+      // A queued lock or the guest lookup may outlast the operator's access.
+      if (!(await opts.canAnswer(ctx.from?.id)))
+        return { text: "Недостаточно прав.", allowed: false };
       try {
         await ctx.api.sendMessage(
           Number(c.tg_user_id),

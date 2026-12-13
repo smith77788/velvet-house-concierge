@@ -17,6 +17,7 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let upd = 1;
   let msgId = 100;
   let progressFailure: { recipient: number; reason: unknown } | null = null;
+  let remainingInviteRights: number | null = null;
 
   let inviteFailure: { recipient: number; errorCode?: number; description: string } | null = null;
   let holdInvite: { recipient: number; wait: Promise<void> } | null = null;
@@ -153,7 +154,8 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
     });
     registerRelay(bot, {
       isAdmin: (id) => id === ADMIN,
-      canAnswer: (id) => id === ADMIN,
+      canAnswer: (id) =>
+        id === ADMIN && (remainingInviteRights === null || remainingInviteRights-- > 0),
       webAppUrl: "",
     });
   });
@@ -342,6 +344,27 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       timeoutInvite = null;
     }
   }, 10_000);
+
+  it("does not contact a guest after the manager loses rights before sending", async () => {
+    const recipient = 6405;
+    await text(recipient, "Synthetic permission change");
+    const { findClientIdByTg } = await import("@/server/crm");
+    const clientId = (await findClientIdByTg(recipient))!;
+    const before = calls.length;
+    remainingInviteRights = 1;
+    try {
+      await press(ADMIN, `dlg:allow:${clientId}`);
+      const effects = calls.slice(before);
+      expect(
+        effects.some((c) => c.method === "sendMessage" && c.payload.chat_id === recipient),
+      ).toBe(false);
+      expect(effects.find((c) => c.method === "answerCallbackQuery")?.payload.text).toBe(
+        "Недостаточно прав.",
+      );
+    } finally {
+      remainingInviteRights = null;
+    }
+  });
 
   it.each([
     [6301, 429, "Too Many Requests", "Доставка ссылки не подтверждена"],
