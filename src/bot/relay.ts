@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomBytes } from "node:crypto";
 import { InlineKeyboard, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
@@ -527,7 +528,8 @@ const QUICK_REPLY_MAX = 20;
 const quickReplyPrompts = new Map<string, number>();
 
 /** Client id → the AI reply suggestions last shown, so a tap can send one. */
-const aiSuggestions = new Map<string, { at: number; replies: string[] }>();
+const AI_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const MAX_AI_PREVIEWS_PER_BOT = 1024;
 
 async function saveQuickReplies(list: string[]): Promise<void> {
   await setSetting(TEMPLATES_KEY, JSON.stringify(list.slice(0, 50)));
@@ -587,6 +589,17 @@ function notifyOtherManagers(
 }
 
 export function registerRelay(bot: Bot, opts: RelayOptions): void {
+  // A button refers to the exact preview shown to its manager, not to
+  // whichever suggestion was generated most recently for the same guest.
+  const aiPreviews = new Map<
+    string,
+    {
+      managerId: number;
+      clientId: string;
+      expiresAt: number;
+      replies: readonly string[];
+    }
+  >();
   // «⚡ Быстрые ответы» in the admin menu: the phrase list, delete and add.
   bot.callbackQuery("qr:menu", async (ctx: any) => {
     if (!(await opts.canAnswer(ctx.from?.id)))
@@ -1187,22 +1200,35 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const replies = await suggestReplies(clientId).catch(() => []);
     if (!replies.length)
       return void ctx.reply("ИИ не настроен или не дал ответа. Напишите ответ сами.");
-    aiSuggestions.set(clientId, { at: Date.now(), replies });
+    const preview = randomBytes(12).toString("base64url");
+    const expiresAt = Date.now() + AI_PREVIEW_TTL_MS;
+    const shown = replies.slice(0, 10);
+    if (aiPreviews.size >= MAX_AI_PREVIEWS_PER_BOT) {
+      const oldest = aiPreviews.keys().next().value;
+      if (oldest !== undefined) aiPreviews.delete(oldest);
+    }
+    aiPreviews.set(preview, { managerId: ctx.from.id, clientId, expiresAt, replies: shown });
     const kb = new InlineKeyboard();
-    replies.forEach((t, i) => kb.text(quickReplyLabel(t, i), `ai:ss:${clientId}:${i}`).row());
+    shown.forEach((t, i) => kb.text(quickReplyLabel(t, i), `ai:ss:${preview}:${i}`).row());
     kb.text("✖ Закрыть", "qr:x");
-    const list = replies.map((t, i) => `<b>${i + 1}.</b> ${esc(t)}`).join("\n\n");
+    const list = shown.map((t, i) => `<b>${i + 1}.</b> ${esc(t)}`).join("\n\n");
     await ctx.reply(`💡 <b>Варианты ответа</b>: нажмите, чтобы отправить.\n\n${list}`, {
       parse_mode: "HTML",
       reply_markup: kb,
     });
   });
 
-  bot.callbackQuery(/^ai:ss:([0-9a-f-]{36}):(\d)$/, async (ctx: any) => {
+  // Recognize old callback data to explain why it is stale, never to send it.
+  bot.callbackQuery(/^ai:ss:([A-Za-z0-9_-]{16}|[0-9a-f-]{36}):(\d)$/, async (ctx: any) => {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    const [, clientId, idx] = ctx.match;
-    const text = aiSuggestions.get(clientId)?.replies[Number(idx)];
+    const [, key, idx] = ctx.match;
+    const preview = aiPreviews.get(key);
+    if (preview && preview.expiresAt <= Date.now()) aiPreviews.delete(key);
+    if (!preview || preview.expiresAt <= Date.now() || preview.managerId !== ctx.from?.id)
+      return ctx.answerCallbackQuery({ text: "Вариант устарел, запросите заново." });
+    const { clientId } = preview;
+    const text = preview.replies[Number(idx)];
     if (!text) return ctx.answerCallbackQuery({ text: "Вариант устарел, запросите заново." });
     const c = await clientBrief(clientId);
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
