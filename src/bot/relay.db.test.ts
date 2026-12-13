@@ -16,6 +16,7 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let bot: import("grammy").Bot;
   let upd = 1;
   let msgId = 100;
+  let progressFailure: { recipient: number; reason: unknown } | null = null;
 
   const to = (chat: number) => calls.filter((c) => c.payload.chat_id === chat);
   const sent = (chat: number) =>
@@ -91,6 +92,22 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
           ? { message_id: id, date: 0, chat: { id: 0, type: "private" } }
           : true;
       return { ok: true, result } as never;
+    });
+    bot.use(async (ctx, next) => {
+      if (progressFailure && ctx.from?.id === progressFailure.recipient) {
+        const failure = progressFailure;
+        progressFailure = null;
+        // Only the short guest progress reply fails. Managers' deliveries
+        // still use the local fake Telegram transformer.
+        const reply = ctx.reply.bind(ctx);
+        let first = true;
+        ctx.reply = ((...args: Parameters<typeof ctx.reply>) => {
+          if (!first) return reply(...args);
+          first = false;
+          return Promise.reject(failure.reason);
+        }) as typeof ctx.reply;
+      }
+      await next();
     });
     registerRelay(bot, {
       isAdmin: (id) => id === ADMIN,
@@ -188,4 +205,31 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       .map((c) => String(c.payload.text ?? ""));
     expect(toasts.at(-1)).toMatch(/уже разрешён/);
   });
+
+  it.each([undefined, new Error("SYNTHETIC_PRIVATE_PROGRESS")])(
+    "a failed progress reply neither blocks an archived message nor logs its raw error (%j)",
+    async (reason) => {
+      const guest = reason === undefined ? 6001 : 6002;
+      const marker = `Synthetic concierge message ${guest}`;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        progressFailure = { recipient: guest, reason };
+        const messageId = await text(guest, marker);
+        const matched = () => sent(ADMIN).filter((message) => message.includes(marker));
+        await vi.waitFor(() => expect(matched()).toHaveLength(1));
+        const { sql } = await import("@/server/db");
+        const [stored] = await sql()`SELECT count(*)::int AS count FROM client_messages
+          WHERE direction = 'in' AND text = ${marker}`;
+        expect(stored?.count).toBe(1);
+        expect(warn.mock.calls.flat().map(String).join(" ")).not.toContain(
+          "SYNTHETIC_PRIVATE_PROGRESS",
+        );
+        await text(guest, marker, messageId);
+        expect(matched()).toHaveLength(1);
+      } finally {
+        progressFailure = null;
+        warn.mockRestore();
+      }
+    },
+  );
 });

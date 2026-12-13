@@ -430,7 +430,7 @@ async function sendProgress(ctx: any, languageCode?: string): Promise<any | null
       "progress reply",
     );
   } catch (error) {
-    console.warn("[relay] progress reply failed:", (error as Error).message);
+    console.warn("[relay] progress reply failed:", relayFailureCategory(error));
     return null;
   }
 }
@@ -1619,7 +1619,7 @@ export function taskReminderText(
 }
 
 /** Log only project-owned categories. Transport diagnostics can contain private data. */
-function logManagerReplyFailure(route: "direct" | "ai_suggestion" | "quick_reply", error: unknown) {
+function relayFailureCategory(error: unknown): string {
   let category = "other";
   try {
     const observed = deliveryFailureOf(error);
@@ -1631,9 +1631,13 @@ function logManagerReplyFailure(route: "direct" | "ai_suggestion" | "quick_reply
     )
       category = observed;
   } catch {
-    // Diagnostics must not interfere with archiving an unconfirmed reply.
+    // A diagnostic must not change the result of the underlying operation.
   }
-  console.warn("[relay] manager reply failed:", route, category);
+  return category;
+}
+
+function logManagerReplyFailure(route: "direct" | "ai_suggestion" | "quick_reply", error: unknown) {
+  console.warn("[relay] manager reply failed:", route, relayFailureCategory(error));
 }
 
 function telegramSendError(error: unknown): SendError {
