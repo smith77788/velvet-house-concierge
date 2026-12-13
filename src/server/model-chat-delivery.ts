@@ -196,19 +196,29 @@ export async function sendFromApp(
       link_preview_options: { is_disabled: true },
       reply_markup: keyboard,
     });
-    if (!sent?.message_id) return false;
-    // A Reply to it speaks for the other side of the conversation.
-    await rememberChatRelay(to, sent.message_id, chat.id, side === "client" ? "model" : "client");
-    return true;
+    if (!sent?.message_id) return "not-confirmed";
+    // A Reply to it speaks for the other side of the conversation. Failure to
+    // save that link does not undo Telegram's acceptance or justify a resend.
+    try {
+      await rememberChatRelay(to, sent.message_id, chat.id, side === "client" ? "model" : "client");
+    } catch {
+      console.warn("[model-chat] Telegram accepted the app message; Reply link was not saved");
+      return "accepted-without-reply-link";
+    }
+    return "accepted";
   };
-  for (const to of side === "client" ? responders(chat) : [chat.client_tg_id]) {
-    if (await sendTo(to, relayHeader(chat, side, to))) delivered = true;
-  }
+  const sendMany = async (targets: number[], note = "") => {
+    for (const to of targets) {
+      const outcome = await sendTo(to, relayHeader(chat, side, to) + note);
+      if (outcome !== "not-confirmed") delivered = true;
+      // Do not expose more recipients to an absent Reply link during a DB failure.
+      if (outcome === "accepted-without-reply-link") break;
+    }
+  };
+  await sendMany(side === "client" ? responders(chat) : [chat.client_tg_id]);
   // The model could not be reached: the agency answers for her.
   if (!delivered && side === "client" && chat.recipient_tg_id !== TEAM) {
-    for (const to of fallbackResponders(chat)) {
-      if (await sendTo(to, `${relayHeader(chat, side, to)}${FALLBACK_NOTE}`)) delivered = true;
-    }
+    await sendMany(fallbackResponders(chat), FALLBACK_NOTE);
   }
   await storeChatMessage({
     chatId: chat.id,
