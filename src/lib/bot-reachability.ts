@@ -40,9 +40,9 @@ export function deliveryFailureText(error: unknown, botUsername?: string): strin
   const kind = deliveryFailureOf(error);
   const bot = botUsername ? `@${botUsername}` : "этого бота";
   if (kind === "blocked")
-    return `Клиент заблокировал ${bot}, других наших ботов не запускал. Ответ сохранён.`;
+    return `Есть подтверждение блокировки ${bot}. Доставка через других ботов не подтверждена. Ответ сохранён.`;
   if (kind === "chat_not_found")
-    return `Не блокировка: Telegram не даёт ${bot} писать клиенту. Клиент не нажимал там «Старт» (только открывал приложение) или пишет другому боту. Ответ сохранён.`;
+    return `Telegram не дал доступ к чату для ${bot}. Причина недоступности не подтверждена. Ответ сохранён.`;
   if (kind === "deactivated")
     return "Аккаунт клиента удалён или деактивирован. Ответ сохранён в карточке.";
   if (kind === "temporary")

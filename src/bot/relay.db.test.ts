@@ -19,6 +19,8 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let progressFailure: { recipient: number; reason: unknown } | null = null;
   let remainingInviteRights: number | null = null;
 
+  let copyFailure: { recipient: number; code: number; description: string } | null = null;
+
   let inviteFailure: { recipient: number; errorCode?: number; description: string } | null = null;
   let holdInvite: { recipient: number; wait: Promise<void> } | null = null;
   let timeoutInvite: { recipient: number; signal?: Pick<AbortSignal, "aborted"> } | null = null;
@@ -93,6 +95,13 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       const id = msgId++;
       const data = payload as Record<string, unknown>;
       calls.push({ method, payload: data, id });
+      if (copyFailure && method === "copyMessage" && data.chat_id === copyFailure.recipient) {
+        return {
+          ok: false,
+          error_code: copyFailure.code,
+          description: copyFailure.description,
+        } as never;
+      }
       if (
         holdInvite &&
         method === "sendMessage" &&
@@ -223,6 +232,78 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       expect(observation).toMatchObject({ state: "active", source: "telegram-api" });
     });
   }, 12_000);
+
+  it.each([
+    [
+      6501,
+      403,
+      "Forbidden: bot was blocked by the user",
+      "Есть подтверждение блокировки @test_bot.",
+    ],
+    [6502, 400, "Bad Request: chat not found", "Причина недоступности не подтверждена."],
+  ] as const)(
+    "manager sees only evidenced refusal for synthetic guest %i",
+    async (guest, code, description, expected) => {
+      const request = `Synthetic guest message ${guest}`;
+      const reply = `Synthetic manager reply ${guest}`;
+      await text(guest, request);
+      const { clientForRelay } = await import("@/server/dialogs");
+      const { observeBotReachability, otherActiveBots } = await import("@/server/bot-reachability");
+      const { findClientIdByTg } = await import("@/server/crm");
+      const { sql } = await import("@/server/db");
+      const clientId = (await findClientIdByTg(guest))!;
+      // A known active chat on an alternate bot doesn't mean its adapter is loaded.
+      await observeBotReachability(9090, guest, "active", "synthetic-inbound");
+      expect(await otherActiveBots(guest, 99)).toEqual([9090]);
+      let card: Call | undefined;
+      await vi.waitFor(async () => {
+        card = to(ADMIN).find(
+          (c) => c.method === "sendMessage" && String(c.payload.text).includes(request),
+        );
+        expect(card).toBeDefined();
+        expect((await clientForRelay(ADMIN, card!.id))?.id).toBe(clientId);
+      });
+      const before = calls.length;
+      copyFailure = { recipient: guest, code, description: description + " RAW_PROVIDER_SENTINEL" };
+      try {
+        await bot.handleUpdate({
+          update_id: upd++,
+          message: {
+            message_id: msgId++,
+            date: 0,
+            chat: chat(ADMIN),
+            from: user(ADMIN),
+            text: reply,
+            reply_to_message: { message_id: card!.id, date: 0, chat: chat(ADMIN), text: request },
+          },
+        } as never);
+      } finally {
+        copyFailure = null;
+      }
+      const effects = calls.slice(before);
+      const delivery = effects.filter(
+        (c) =>
+          c.payload.chat_id === guest && (c.method === "copyMessage" || c.payload.text === reply),
+      );
+      expect(delivery.map((c) => c.method)).toEqual(["copyMessage"]);
+      const notice = String(
+        effects.find(
+          (c) =>
+            c.method === "sendMessage" &&
+            c.payload.chat_id === ADMIN &&
+            String(c.payload.text).includes("Ответ сохранён"),
+        )?.payload.text,
+      );
+      expect(notice).toContain(expected);
+      expect(notice).toContain("Ответ сохранён");
+      expect(notice).not.toMatch(/не запускал|не нажимал|RAW_PROVIDER_SENTINEL/);
+      const rows = await sql()`SELECT delivered, tg_message_id FROM client_messages
+      WHERE client_id = ${clientId} AND direction = 'out' AND text = ${reply}`;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ delivered: false, tg_message_id: null });
+      expect(await otherActiveBots(guest, 99)).toEqual([9090]);
+    },
+  );
 
   it("an edit of a message the concierge never got is not passed on", async () => {
     const before = sent(ADMIN).length;
