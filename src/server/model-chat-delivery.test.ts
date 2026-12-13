@@ -100,6 +100,19 @@ describe("Mini App delivery with a missing Telegram Reply link", () => {
     },
   );
 
+  it("stops fanout after acceptance without a saved Reply link", async () => {
+    const { fetch } = setup();
+    fakes.direct.mockReturnValue([2001, 2002]);
+    fakes.remember.mockRejectedValue(new Error("reply metadata fixture"));
+    await expect(sendFromApp(chat, "client", "fixture message")).resolves.toEqual({
+      ok: true,
+      delivered: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fakes.fallback).not.toHaveBeenCalled();
+    expect(fakes.archive).toHaveBeenCalledTimes(1);
+  });
+
   it("does not claim a history save if the archive itself fails", async () => {
     const { fetch } = setup();
     fakes.remember.mockRejectedValue(new Error("reply metadata fixture"));

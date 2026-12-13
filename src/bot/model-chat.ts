@@ -129,6 +129,8 @@ const T = {
     reported: "Жалоба отправлена модератору. Он прочитает переписку и примет меры.",
     alreadyReported: "Жалоба уже у модератора.",
     failed: "Не удалось отправить сообщение. Попробуйте ещё раз.",
+    unknownReply:
+      "Ответ не отправлен: не удалось определить переписку. Откройте нужный чат через /chats или кнопку «Ответить».",
   },
   en: {
     closed:
@@ -184,6 +186,8 @@ const T = {
     reported: "Your complaint went to a moderator, who will read the conversation and act.",
     alreadyReported: "A moderator already has your complaint.",
     failed: "The message could not be sent. Please try again.",
+    unknownReply:
+      "Reply not sent: the conversation could not be identified. Open the correct chat from /chats or tap its Reply button.",
   },
   ar: {
     closed:
@@ -237,6 +241,8 @@ const T = {
     reported: "أُرسلت شكواك إلى المشرف، وسيقرأ المحادثة ويتخذ الإجراء اللازم.",
     alreadyReported: "شكواك لدى المشرف بالفعل.",
     failed: "تعذّر إرسال الرسالة. حاول مرة أخرى.",
+    unknownReply:
+      "لم يُرسل الرد: تعذّر تحديد المحادثة. افتح المحادثة الصحيحة من /chats أو اضغط زر الرد.",
   },
 };
 
@@ -480,7 +486,6 @@ export function registerModelChat(bot: Bot, opts: Options): void {
       !from ||
       from.is_bot ||
       ctx.chat?.type !== "private" ||
-      !dbAvailable() ||
       (m.text ?? "").startsWith("/") ||
       m.web_app_data ||
       m.successful_payment ||
@@ -488,10 +493,15 @@ export function registerModelChat(bot: Bot, opts: Options): void {
       m.forward_origin?.type === "channel"
     )
       return next();
+    const replyTo = m.reply_to_message;
+    // Text deliveries from model chat always have the bot's relay header.
+    // A header only blocks fallback; it never confers access or selects a chat.
+    const modelReply = replyTo?.from?.id === ctx.me.id && replyTo.text?.startsWith("💬 ");
+    const refuseReply = () => ctx.reply(T[langOf(ctx)].unknownReply);
     try {
+      if (!dbAvailable()) return modelReply ? await refuseReply() : next();
       let chat: ModelChat | null = null;
       let side: Side | null = null;
-      const replyTo = m.reply_to_message;
       if (replyTo) {
         const r = await relayForReply(ctx.chat.id, replyTo.message_id);
         // A Reply answers for the side the message was relayed to, when this
@@ -507,6 +517,10 @@ export function registerModelChat(bot: Bot, opts: Options): void {
         if (r && (relayed || own)) {
           chat = r.chat;
           side = relayed ?? own;
+        } else if (r || modelReply) {
+          // A quoted conversation must never fall through to a different active chat.
+          await refuseReply();
+          return;
         }
       }
       if (!chat) {

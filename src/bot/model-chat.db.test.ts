@@ -46,7 +46,7 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
   const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
 
-  async function text(from: number, t: string, replyTo?: number) {
+  async function text(from: number, t: string, replyTo?: number | { id: number; botText: string }) {
     const entities = t.startsWith("/")
       ? [{ type: "bot_command" as const, offset: 0, length: t.split(" ")[0].length }]
       : undefined;
@@ -60,7 +60,16 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
         text: t,
         entities,
         ...(replyTo
-          ? { reply_to_message: { message_id: replyTo, date: 0, chat: chat(from), text: "x" } }
+          ? {
+              reply_to_message: {
+                message_id: typeof replyTo === "number" ? replyTo : replyTo.id,
+                date: 0,
+                chat: chat(from),
+                ...(typeof replyTo === "number"
+                  ? { text: "x" }
+                  : { from: { id: 99, is_bot: true, first_name: "Bot" }, text: replyTo.botText }),
+              },
+            }
           : {}),
       },
     } as never);
@@ -535,5 +544,46 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect(await eraseClientChats(CLIENT)).toBe(1);
     expect(await eraseClientChats(6000)).toBe(1);
     expect(await chatsOf(CLIENT)).toEqual([]);
+  });
+
+  it("never reroutes an unlinked bot conversation Reply into another active conversation", async () => {
+    const A = 8601;
+    const B = 8602;
+    const { openChatFor } = await import("@/server/model-chat-delivery");
+    const { activeChat, chatMessages, rememberChatRelay, setActive } =
+      await import("@/server/model-chat");
+    const a = await openChatFor({ id: A, name: "Fixture A" }, profileId);
+    const b = await openChatFor({ id: B, name: "Fixture B" }, profileId);
+    if (!a.ok || !b.ok) throw new Error("fixture chat unavailable");
+    await setActive(MODEL, b.chat.id);
+    const missing = 9_000_000;
+    const snapshot = [to(A).length, to(B).length, concierge.length];
+    await text(MODEL, "unlinked fixture", { id: missing, botText: "💬 Гость fixture" });
+    expect(lastText(MODEL)).toContain("Ответ не отправлен");
+    expect([to(A).length, to(B).length, concierge.length]).toEqual(snapshot);
+    expect(await chatMessages(a.chat.id)).toHaveLength(0);
+    expect(await chatMessages(b.chat.id)).toHaveLength(0);
+    expect((await activeChat(MODEL))?.id).toBe(b.chat.id);
+
+    await rememberChatRelay(MODEL, missing, a.chat.id, "model");
+    await text(MODEL, "linked fixture", { id: missing, botText: "💬 Гость fixture" });
+    expect(lastText(A)).toContain("linked fixture");
+    expect(to(B)).toHaveLength(snapshot[1]);
+    expect((await activeChat(MODEL))?.id).toBe(a.chat.id);
+
+    // A recorded Reply is not permission to speak for a different conversation.
+    await setActive(A, a.chat.id);
+    await rememberChatRelay(A, missing + 2, b.chat.id, "client");
+    const modelBefore = to(MODEL).length;
+    await text(A, "denied fixture", { id: missing + 2, botText: "💬 fixture" });
+    expect(lastText(A)).toContain("Ответ не отправлен");
+    expect(to(MODEL)).toHaveLength(modelBefore);
+    expect((await activeChat(A))?.id).toBe(a.chat.id);
+
+    // Existing non-model bot replies retain their ordinary route.
+    await text(MODEL, "/stop");
+    await text(MODEL, "ordinary reply fixture", { id: missing + 1, botText: "Other bot prompt" });
+    expect(concierge.at(-1)).toBe("ordinary reply fixture");
+    expect(to(B)).toHaveLength(snapshot[1]);
   });
 });
