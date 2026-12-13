@@ -1523,8 +1523,19 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         link_preview_options: { is_disabled: true },
       });
     } catch (e) {
-      console.warn("[relay] allow direct failed:", (e as Error).message);
-      await ctx.answerCallbackQuery({ text: "Не удалось написать клиенту (остановил бота?)." });
+      const failure = relayFailureCategory(e);
+      console.warn("[relay] allow direct failed:", failure);
+      const text =
+        failure === "blocked"
+          ? "Telegram подтвердил блокировку этого бота. Ссылка не доставлена."
+          : failure === "chat_not_found"
+            ? "У этого бота нет доступа к чату. Блокировка не подтверждена."
+            : failure === "deactivated"
+              ? "Telegram сообщил, что аккаунт клиента деактивирован."
+              : failure === "temporary"
+                ? "Доставка ссылки не подтверждена. Проверьте диалог перед повтором."
+                : "Приглашение не подтверждено. Блокировка не подтверждена.";
+      await ctx.answerCallbackQuery({ text });
       return;
     }
     try {
