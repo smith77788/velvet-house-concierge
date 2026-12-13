@@ -1433,6 +1433,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
     );
+    // Claim the exact preview just before admission. Concurrent callbacks
+    // can finish the reads above, but only one may initiate a delivery.
+    if (quickReplyPreviews.get(key) !== preview || preview.expiresAt <= Date.now())
+      return ctx.answerCallbackQuery({ text: "Вариант устарел, откройте список заново." });
+    quickReplyPreviews.delete(key);
     let viaUsername: string | undefined;
     try {
       const delivery = await withGuestDeliveryBudget(
