@@ -523,6 +523,8 @@ export async function loadQuickReplies(): Promise<string[]> {
 
 /** Most phrases the bot shows as buttons (the admin app keeps up to 50). */
 const QUICK_REPLY_MAX = 20;
+const QUICK_REPLY_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const MAX_QUICK_REPLY_PREVIEWS_PER_BOT = 1024;
 
 /** Prompt message id → admin who is typing a new quick reply. */
 const quickReplyPrompts = new Map<string, number>();
@@ -599,6 +601,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       expiresAt: number;
       replies: readonly string[];
     }
+  >();
+  // Separate from AI previews, bound to this bot and the manager who saw it.
+  const quickReplyPreviews = new Map<
+    string,
+    { managerId: number; clientId: string; expiresAt: number; replies: readonly string[] }
   >();
   // «⚡ Быстрые ответы» in the admin menu: the phrase list, delete and add.
   bot.callbackQuery("qr:menu", async (ctx: any) => {
@@ -1343,12 +1350,23 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         show_alert: true,
       });
     await ctx.answerCallbackQuery();
-    // The manager sees each phrase exactly as the client will get it: with
-    // their name, the profile, the date and the price guide filled in.
+    // Render the context once when building the preview. A tap must not
+    // re-read mutable templates or recalculate the guest's context.
     const rc = await replyContext(clientId).catch(() => ({}));
-    const filled = templates.slice(0, 20).map((t) => fillTemplate(t, rc));
+    const filled = templates.slice(0, QUICK_REPLY_MAX).map((t) => fillTemplate(t, rc));
+    const key = randomBytes(12).toString("base64url");
+    if (quickReplyPreviews.size >= MAX_QUICK_REPLY_PREVIEWS_PER_BOT) {
+      const oldest = quickReplyPreviews.keys().next().value;
+      if (oldest !== undefined) quickReplyPreviews.delete(oldest);
+    }
+    quickReplyPreviews.set(key, {
+      managerId: ctx.from.id,
+      clientId,
+      expiresAt: Date.now() + QUICK_REPLY_PREVIEW_TTL_MS,
+      replies: filled,
+    });
     const kb = new InlineKeyboard();
-    filled.forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${clientId}:${i}`).row());
+    filled.forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${key}:${i}`).row());
     kb.text("✏️ Изменить фразы", "qr:menu").text("✖ Закрыть", "qr:x");
     const list = filled.map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`).join("\n\n");
     await ctx.reply(
@@ -1391,14 +1409,18 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     await ctx.deleteMessage().catch(() => {});
   });
 
-  bot.callbackQuery(/^qr:s:([0-9a-f-]{36}):(\d{1,2})$/, async (ctx: any) => {
+  // Old client/index callbacks cannot prove which phrase was shown.
+  bot.callbackQuery(/^qr:s:([A-Za-z0-9_-]{16}|[0-9a-f-]{36}):(\d{1,2})$/, async (ctx: any) => {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    const [, clientId, idx] = ctx.match;
-    const template = (await loadQuickReplies())[Number(idx)];
-    if (!template)
-      return ctx.answerCallbackQuery({ text: "Шаблон изменился, откройте список заново." });
-    const text = fillTemplate(template, await replyContext(clientId).catch(() => ({})));
+    const [, key, idx] = ctx.match;
+    const preview = quickReplyPreviews.get(key);
+    const expired = !!preview && preview.expiresAt <= Date.now();
+    if (expired) quickReplyPreviews.delete(key);
+    const text = preview?.replies[Number(idx)];
+    if (!preview || expired || preview.managerId !== ctx.from?.id || !text)
+      return ctx.answerCallbackQuery({ text: "Вариант устарел, откройте список заново." });
+    const { clientId } = preview;
     let deliveryError: unknown;
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
