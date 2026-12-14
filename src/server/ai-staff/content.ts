@@ -473,7 +473,15 @@ export async function generateAiPost(input: {
   // layout or trips the word filter.
   for (let i = 0; i < 3; i++) {
     const a = await ask(
-      { task: "post", system: prompt.system, user: prompt.user, json: true, background: true },
+      {
+        task: "post",
+        system: prompt.system,
+        user: prompt.user,
+        json: true,
+        background: true,
+        // A channel post is the agency's own text, not anyone's messages.
+        personalData: false,
+      },
       { settings },
     );
     if (!a.ok) return { ok: false, message: failureText(a), retryable: a.reason === "busy" };

@@ -1,5 +1,6 @@
 import { ACCESS_LABEL, clientAccess, type ClientAccess } from "@/lib/client-access";
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
+import { searchIndexes } from "./lead-contact-seal";
 import { DEFAULT_REPLY_TEMPLATES } from "@/lib/reply-templates";
 import { adminIdsWith } from "./telegram-auth";
 import { withDistributedJobLock } from "./distributed-job-lock";
@@ -911,6 +912,8 @@ async function selectClients(
     const pat = `%${likeEsc(q)}%`;
     const digits = q.replace(/\D/g, "");
     const user = q.replace(/^@/, "");
+    // A sealed lead contact is matched by the blind index of the whole query.
+    const indexes = searchIndexes(q);
     conds.push(s`(
       c.display_name ILIKE ${pat} OR c.first_name ILIKE ${pat} OR c.last_name ILIKE ${pat}
       OR c.tg_username ILIKE ${`%${likeEsc(user)}%`} OR c.city ILIKE ${pat} OR c.manager ILIKE ${pat}
@@ -921,7 +924,8 @@ async function selectClients(
       OR EXISTS (SELECT 1 FROM client_notes n WHERE n.client_id = c.id AND n.text ILIKE ${pat})
       OR EXISTS (SELECT 1 FROM leads ld WHERE ld.client_id = c.id
                  AND (ld.name ILIKE ${pat} OR ld.contact ILIKE ${pat} OR ld.notes ILIKE ${pat}
-                      OR ld.profile_name ILIKE ${pat}))
+                      OR ld.profile_name ILIKE ${pat}
+                      ${indexes.length ? s`OR ld.contact_key = ANY(${indexes})` : s``}))
     )`);
   }
   if (f.status) conds.push(s`c.status = ${f.status}`);

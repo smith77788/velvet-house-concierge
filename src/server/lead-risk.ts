@@ -1,4 +1,6 @@
+import { contactKey, sameContact, type ContactKey } from "@/lib/contact-key";
 import { dbAvailable, sql } from "./db";
+import { blindIndex } from "./data-crypto";
 import { escapeHtml } from "./html";
 import { isBannedId } from "./telegram-auth";
 
@@ -15,38 +17,7 @@ import { isBannedId } from "./telegram-auth";
 // Nothing is refused automatically: the manager sees the lines at the top of
 // the card and decides. The guest is never told.
 
-export type ContactKey = { kind: "phone" | "tg" | "email"; value: string };
-
-const TG_USERNAME = /^[a-z][a-z0-9_]{4,31}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/**
- * One comparable form of a contact: the last 10 digits of a phone, a lowercase
- * @username without the link, or a lowercase e-mail. Null when the text is
- * none of these (a name, "call me", too few digits).
- */
-export function contactKey(
-  method: string | null | undefined,
-  contact: string | null | undefined,
-): ContactKey | null {
-  const raw = (contact ?? "").trim().toLowerCase();
-  if (!raw) return null;
-  if (EMAIL.test(raw)) return { kind: "email", value: raw };
-  if (method === "telegram" || /^@|t\.me\/|telegram\.me\//.test(raw)) {
-    const name = raw
-      .replace(/^https?:\/\//, "")
-      .replace(/^(?:t\.me|telegram\.me)\//, "")
-      .replace(/^@/, "");
-    if (TG_USERNAME.test(name)) return { kind: "tg", value: name };
-  }
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length >= 10 && digits.length <= 15)
-    return { kind: "phone", value: digits.slice(-10) };
-  return null;
-}
-
-export const sameContact = (a: ContactKey | null, b: ContactKey | null) =>
-  !!a && !!b && a.kind === b.kind && a.value === b.value;
+export { contactKey, sameContact, type ContactKey } from "@/lib/contact-key";
 
 export type RiskFacts = {
   /** The contact belongs to another account on the stop list (its reason). */
@@ -141,12 +112,16 @@ export async function leadRiskFacts(input: Input): Promise<RiskFacts> {
   const me = input.tgUserId ?? null;
   const leadId = input.leadId ?? null;
   // Narrow in SQL, compare exactly in code (one normalisation for both sides).
-  const like =
+  // Sealed contacts (DATA_KEY) are found by their blind index; contacts still
+  // in the clear (no key, or not yet sealed) by the old text match.
+  const index = key ? blindIndex(`${key.kind}:${key.value}`) : null;
+  const plain =
     key?.kind === "phone"
       ? s`regexp_replace(l.contact, '\\D', '', 'g') LIKE ${"%" + key.value}`
       : key
         ? s`(position(${key.value} in lower(l.contact)) > 0 OR lower(l.tg_username) = ${key.value})`
         : s`false`;
+  const like = index ? s`(l.contact_key = ${index} OR ${plain})` : plain;
   const rows = await s<PastLead[]>`
     SELECT l.id, l.tg_user_id, l.tg_username, l.method, l.contact, l.status, l.outcome,
            l.loss_reason, l.created_at

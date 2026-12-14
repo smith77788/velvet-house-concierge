@@ -14,8 +14,25 @@
 //   AI_STT_API_KEY   defaults to AI_API_KEY when the base URLs match
 //   AI_STT_MODEL     whisper-large-v3-turbo (default)
 //
-// With nothing set, every caller falls back to its rule-based path. Text sent
-// to a provider is stripped of phone numbers, @usernames and links first.
+// With nothing set, every caller falls back to its rule-based path.
+//
+// Everything sent from here is someone's message (a guest's request, a model's
+// reply), i.e. personal data. So it goes only to a service that does not train
+// on it or keep it (src/server/ai-privacy.ts: paid OpenRouter models with the
+// zero-retention routing filter, Groq, Claude; never Gemini's free tier or
+// «:free» models), and it is masked first (src/server/ai-redact.ts: phones,
+// @usernames, e-mails, links, addresses, hotels, room numbers, documents,
+// full names). Free models stay available for the AI employee's posts
+// (ai-staff), which carry no one's messages.
+
+import {
+  mayReceivePersonalData,
+  privateModels,
+  privateRouting,
+  vendorOf,
+  type AiVendor,
+} from "./ai-privacy";
+import { redactPersonal } from "./ai-redact";
 
 const TIMEOUT_MS = 20_000;
 
@@ -56,18 +73,43 @@ export function freeLlmConfig(source: Record<string, string | undefined> = proce
   return config(source);
 }
 
+/**
+ * The configured service as it may be used for people's messages: no key when
+ * the service may train on or keep them, paid models only on OpenRouter.
+ */
+export function privateLlmConfig(source: Record<string, string | undefined> = process.env): {
+  base: string;
+  key: string;
+  models: string[];
+  vendor: AiVendor;
+} {
+  const c = config(source);
+  const vendor = vendorOf(c.base);
+  const allowed = mayReceivePersonalData(vendor, source);
+  return {
+    base: c.base,
+    key: allowed ? c.key : "",
+    models: allowed ? privateModels(vendor, c.models, source) : [],
+    vendor,
+  };
+}
+
+let warnedBlocked = false;
+
 export function llmAvailable(): boolean {
-  const c = config();
+  const c = privateLlmConfig();
+  if (!c.key && config().key && !warnedBlocked) {
+    warnedBlocked = true;
+    console.warn(
+      `[llm] AI for conversations is off: ${c.vendor} may train on or keep messages (see src/server/ai-privacy.ts, AI_PRIVATE_PROVIDERS)`,
+    );
+  }
   return !!c.key && c.models.length > 0;
 }
 
-/** Phone numbers, @usernames, e-mails and links never leave for a provider. */
+/** Contacts, addresses, hotels, documents and full names never leave for a provider. */
 export function redactForAi(text: string): string {
-  return text
-    .replace(/https?:\/\/\S+/gi, "[ссылка]")
-    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[почта]")
-    .replace(/@[A-Za-z0-9_]{4,}/g, "[ник]")
-    .replace(/\+?\d[\d\s()-]{8,}\d/g, "[номер]");
+  return redactPersonal(text);
 }
 
 /** The first JSON object in a model's answer (free models wrap it in prose or ```). */
@@ -108,7 +150,7 @@ export async function llmJson(
   system: string,
   user: string,
 ): Promise<Record<string, unknown> | null> {
-  const c = config();
+  const c = privateLlmConfig();
   if (!c.key || !c.models.length) return null;
   for (const model of c.models) {
     try {
@@ -116,6 +158,7 @@ export async function llmJson(
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${c.key}` },
         body: JSON.stringify({
+          ...privateRouting(c.vendor),
           model,
           temperature: 0,
           messages: [
@@ -145,7 +188,7 @@ export async function llmJson(
  * keep their own fallback. `maxWords` keeps a chatty free model in check.
  */
 export async function llmText(system: string, user: string): Promise<string | null> {
-  const c = config();
+  const c = privateLlmConfig();
   if (!c.key || !c.models.length) return null;
   for (const model of c.models) {
     try {
@@ -153,11 +196,12 @@ export async function llmText(system: string, user: string): Promise<string | nu
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${c.key}` },
         body: JSON.stringify({
+          ...privateRouting(c.vendor),
           model,
           temperature: 0.2,
           messages: [
             { role: "system", content: system },
-            { role: "user", content: user },
+            { role: "user", content: redactForAi(user) },
           ],
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -179,9 +223,11 @@ export async function llmText(system: string, user: string): Promise<string | nu
 function sttConfig() {
   const base = (env("AI_STT_BASE_URL") || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
   const sameHost = base === config().base;
+  // A voice message is a person's voice: only to a service that keeps no data.
+  const allowed = mayReceivePersonalData(vendorOf(base));
   return {
     base,
-    key: env("AI_STT_API_KEY") || (sameHost ? config().key : ""),
+    key: allowed ? env("AI_STT_API_KEY") || (sameHost ? config().key : "") : "",
     model: env("AI_STT_MODEL") || "whisper-large-v3-turbo",
   };
 }
