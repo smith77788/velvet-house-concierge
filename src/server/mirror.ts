@@ -1,5 +1,6 @@
 import { dbAvailable, sql } from "./db";
 import { encryptBackup, decryptBackup } from "./backup-crypto";
+import { dataKey, dataKeysForDecrypt } from "./secrets";
 
 // Mirror bots: the OWNER can stand up an extra bot that runs THIS same service
 // (same catalogue, same database) as a resilient alternate entrance, so if the
@@ -13,8 +14,9 @@ import { encryptBackup, decryptBackup } from "./backup-crypto";
 // switched off and never used to run a bot or to verify a sign-in. Even an
 // owner's mirror never signs staff in (src/server/telegram-auth.ts).
 //
-// Tokens are secret, so they are encrypted at rest with a key derived from the
-// main BOT_TOKEN (the same server secret the deployment already holds).
+// Tokens are secret, so they are encrypted at rest with DATA_KEY (BOT_TOKEN
+// until DATA_KEY is set; rows encrypted with BOT_TOKEN are re-encrypted with
+// DATA_KEY the next time they are read). See ./secrets.
 
 /** Owner ids from ADMIN_IDS (parsed like src/server/telegram-auth.ts, no import cycle). */
 function ownerIds(): number[] {
@@ -61,12 +63,28 @@ function ensureMirrorSchema(): Promise<void> {
   return _schema;
 }
 
-function secret(): string {
-  return process.env.BOT_TOKEN?.trim() || "velvet-mirror-fallback-key";
+/** Encrypt with DATA_KEY (BOT_TOKEN until it is set). Null without any key. */
+function enc(token: string): string | null {
+  const key = dataKey();
+  return key ? encryptBackup(Buffer.from(token, "utf8"), key).toString("base64") : null;
 }
-const enc = (token: string) =>
-  encryptBackup(Buffer.from(token, "utf8"), secret()).toString("base64");
-const dec = (b64: string) => decryptBackup(Buffer.from(b64, "base64"), secret()).toString("utf8");
+
+/**
+ * Decrypt with the current key, or with an older one (BOT_TOKEN before DATA_KEY
+ * was set). `stale` says the row should be re-encrypted with the current key.
+ */
+export function decryptMirrorToken(b64: string): { token: string; stale: boolean } | null {
+  const keys = dataKeysForDecrypt();
+  for (const [i, key] of keys.entries()) {
+    try {
+      const token = decryptBackup(Buffer.from(b64, "base64"), key).toString("utf8");
+      return { token, stale: i > 0 };
+    } catch {
+      /* not this key */
+    }
+  }
+  return null;
+}
 
 /** Ask Telegram who this token belongs to. Null when the token is invalid. */
 export async function validateBotToken(
@@ -103,12 +121,14 @@ export async function addMirror(token: string, createdBy: number | null): Promis
   // Adding the main bot's own token as a "mirror" would double-poll it.
   const mainId = Number((process.env.BOT_TOKEN ?? "").split(":")[0]);
   if (mainId && me.id === mainId) return { ok: false, reason: "is_main" };
+  const tokenEnc = enc(token.trim());
+  if (!tokenEnc) return { ok: false, reason: "no_db" };
   await ensureMirrorSchema();
   const existing = await sql()<{ bot_id: string }[]>`
     SELECT bot_id FROM mirror_bots WHERE bot_id = ${me.id}`;
   await sql()`
     INSERT INTO mirror_bots (bot_id, username, token_enc, created_by, active, last_error, updated_at)
-    VALUES (${me.id}, ${me.username}, ${enc(token.trim())}, ${createdBy}, true, NULL, now())
+    VALUES (${me.id}, ${me.username}, ${tokenEnc}, ${createdBy}, true, NULL, now())
     ON CONFLICT (bot_id) DO UPDATE SET
       username = EXCLUDED.username, token_enc = EXCLUDED.token_enc,
       created_by = EXCLUDED.created_by, active = true, last_error = NULL, updated_at = now()`;
@@ -175,10 +195,13 @@ export async function activeMirrorTokens(): Promise<{ botId: number; token: stri
      WHERE active = true AND created_by = ANY(${owners}::bigint[])`;
   const out: { botId: number; token: string }[] = [];
   for (const r of rows) {
-    try {
-      out.push({ botId: Number(r.bot_id), token: dec(r.token_enc) });
-    } catch {
-      /* a token we can't decrypt (key changed): skip it */
+    const plain = decryptMirrorToken(r.token_enc);
+    if (!plain) continue; // a token we can't decrypt (key changed): skip it
+    out.push({ botId: Number(r.bot_id), token: plain.token });
+    const fresh = plain.stale ? enc(plain.token) : null;
+    if (fresh) {
+      await sql()`UPDATE mirror_bots SET token_enc = ${fresh}, updated_at = now()
+        WHERE bot_id = ${r.bot_id} AND token_enc = ${r.token_enc}`.catch(() => {});
     }
   }
   return out;
