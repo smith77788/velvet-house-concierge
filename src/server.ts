@@ -31,6 +31,7 @@ import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/serv
 import { runsBackgroundWork } from "./server/cluster-ipc";
 import { startComplianceGate } from "./server/compliance-gate";
 import { canonicalRedirect } from "./server/canonical-host";
+import { migrateSessionCookie, withMigratedCookies } from "./server/session-cookie-migration";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -343,15 +344,18 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
       const flood = serverFnFlood(request);
       if (flood) return flood;
     }
+    // A sign-in cookie under its old name moves to the new one without signing out.
+    const migrated = migrateSessionCookie(request);
     // Server functions read the whole body before any validator runs.
-    const limited = limitRequestBody(request);
+    const limited = limitRequestBody(migrated.request);
     if (limited instanceof Response) return limited;
     const handler = await getServerEntry();
     const response = await handler.fetch(limited, env, ctx);
     // A chunked body cut off mid-stream is the client's fault, not an outage.
     if (bodyOverflowed(limited)) return tooLarge();
     const normalized = await normalizeCatastrophicSsrResponse(response, request.signal);
-    return serverFn ? withPrivateNoStore(request, normalized) : normalized;
+    const out = serverFn ? withPrivateNoStore(request, normalized) : normalized;
+    return withMigratedCookies(out, migrated.setCookies);
   } catch (error) {
     if (isClientDisconnect(error, request.signal)) {
       console.warn("[web] client disconnected mid-request");

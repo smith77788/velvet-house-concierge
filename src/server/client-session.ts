@@ -5,7 +5,13 @@ import type { TgProfile } from "./crm";
 // signed cookie. Inside the Mini App the signed initData is used instead.
 // Docs: https://core.telegram.org/widgets/login#checking-authorization
 
-export const SESSION_COOKIE = "vh_client";
+export const SESSION_COOKIE = "tc_client";
+/**
+ * The cookie name used before the rename. A browser that still carries it is
+ * moved to SESSION_COOKIE on its next request (src/server/session-cookie-migration.ts),
+ * so nobody is signed out by the rename.
+ */
+export const LEGACY_SESSION_COOKIE = "vh_client";
 export const SESSION_DAYS = 30;
 /** Reject oversized cookie values before base64 decoding or HMAC work. */
 export const MAX_SESSION_COOKIE_LENGTH = 4_096;
@@ -84,6 +90,7 @@ export function isSessionRevoked(id: number, issuedAtMs: number): boolean {
 }
 
 function sessionKey(token: string): Buffer {
+  // The label is part of the signing key: changing it would sign everyone out.
   return crypto.createHmac("sha256", "vh-client-session").update(token).digest();
 }
 

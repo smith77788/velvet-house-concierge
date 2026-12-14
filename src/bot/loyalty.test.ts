@@ -14,12 +14,12 @@ const state = {
 
 describe("/bonus", () => {
   it("shows status, progress, escaped perks and the personal link", () => {
-    const text = bonusText(state, "rasputin_bot", "ru");
+    const text = bonusText(state, "trumpcurves_bot", "ru");
     expect(text).toContain("Ваш статус: Silver");
     expect(text).toContain("Guest → <b>Silver</b> → Gold → Black");
     expect(text).toContain("До Gold: ещё 1");
     expect(text).toContain("Приоритет &lt;и&gt; шампанское");
-    expect(text).toContain("https://t.me/rasputin_bot?start=ref_abcdefgh");
+    expect(text).toContain("https://t.me/trumpcurves_bot?start=ref_abcdefgh");
     expect(bonusText({ ...state, next: null }, "b", "en")).toContain("our highest status");
   });
 
