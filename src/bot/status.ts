@@ -38,8 +38,8 @@ export type BotStatus = {
 // Kept on globalThis (not a plain module-level const) so that, if the bundler
 // ever evaluates this module twice (e.g. once for the Nitro plugin and once for
 // the SSR server entry), /healthz still sees the same status as the bot.
-const g = globalThis as typeof globalThis & { __velvetHouseBotStatus?: BotStatus };
-const state: BotStatus = (g.__velvetHouseBotStatus ??= {
+const g = globalThis as typeof globalThis & { __trumpCurvesBotStatus?: BotStatus };
+const state: BotStatus = (g.__trumpCurvesBotStatus ??= {
   enabled: false,
   started: false,
   polling: false,

@@ -6,8 +6,8 @@ import type { Api } from "grammy";
 // guest through the bot they actually talk to.
 
 type Entry = { api: Api; username: () => string | undefined };
-const holder = globalThis as typeof globalThis & { __velvetHouseBotApis?: Map<number, Entry> };
-const apis = (holder.__velvetHouseBotApis ??= new Map());
+const holder = globalThis as typeof globalThis & { __trumpCurvesBotApis?: Map<number, Entry> };
+const apis = (holder.__trumpCurvesBotApis ??= new Map());
 
 export function registerBotApi(botId: number | null, api: Api, username: () => string | undefined) {
   if (botId) apis.set(botId, { api, username });

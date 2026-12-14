@@ -16,12 +16,12 @@ describe("site content", () => {
       "t:ru:home.h1a": "Свой заголовок",
       "t:en:home.h1a": "",
       "t:ru:nope": "x",
-      brand_name: "Golden Dolls",
+      brand_name: "Demo Brand",
     });
     expect(c.texts.ru["home.h1a"]).toBe("Свой заголовок");
     expect(c.texts.en["home.h1a"]).toBeUndefined();
     expect(Object.keys(c.texts.ru)).toEqual(["home.h1a"]);
-    expect(c.brand.name).toBe("Golden Dolls");
+    expect(c.brand.name).toBe("Demo Brand");
     expect(c.brand.taglineRu.length).toBeGreaterThan(0);
   });
 
@@ -40,11 +40,11 @@ describe("site content", () => {
   });
 
   it("renames the brand inside texts", () => {
-    expect(applyBrand("Почему Velvet House", "Golden Dolls")).toBe("Почему Golden Dolls");
+    expect(applyBrand("Почему Velvet House", "Demo Brand")).toBe("Почему Demo Brand");
     expect(applyBrand("Почему Velvet House", "")).toBe("Почему TRUMP CURVES");
-    expect(applyBrand("About RASPUTIN", "Golden Dolls")).toBe("About Golden Dolls");
-    expect(applyBrand("О TRUMP CURVES и Trump Curves", "Golden Dolls")).toBe(
-      "О Golden Dolls и Golden Dolls",
+    expect(applyBrand("About RASPUTIN", "Demo Brand")).toBe("About Demo Brand");
+    expect(applyBrand("О TRUMP CURVES и Trump Curves", "Demo Brand")).toBe(
+      "О Demo Brand и Demo Brand",
     );
   });
 
@@ -59,7 +59,9 @@ describe("site content", () => {
 describe("normalizeSiteUrl", () => {
   it("accepts a bare domain and trims trailing slashes", async () => {
     const { normalizeSiteUrl } = await import("./site");
-    expect(normalizeSiteUrl("rasputin.up.railway.app")).toBe("https://rasputin.up.railway.app");
+    expect(normalizeSiteUrl("trump-curves.up.railway.app")).toBe(
+      "https://trump-curves.up.railway.app",
+    );
     expect(normalizeSiteUrl(" https://a.example/ ")).toBe("https://a.example");
     expect(normalizeSiteUrl("http://localhost:3000")).toBe("http://localhost:3000");
     expect(normalizeSiteUrl("  ")).toBeUndefined();
@@ -69,12 +71,9 @@ describe("normalizeSiteUrl", () => {
 describe("managerChatLink", () => {
   it("drafts the message in Telegram, then WhatsApp", async () => {
     const { managerChatLink } = await import("./site-content");
-    const tgLink = managerChatLink(
-      { telegram: "@Rasputin_MNGR", whatsapp: "+7 900" },
-      "Привет & да",
-    );
+    const tgLink = managerChatLink({ telegram: "@TC_MNGR", whatsapp: "+7 900" }, "Привет & да");
     expect(tgLink).toEqual({
-      url: "https://t.me/Rasputin_MNGR?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%20%26%20%D0%B4%D0%B0",
+      url: "https://t.me/TC_MNGR?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%20%26%20%D0%B4%D0%B0",
       telegram: true,
     });
     expect(managerChatLink({ telegram: "https://t.me/+AbCdEf" }, "x")?.url).toBe(

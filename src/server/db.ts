@@ -114,8 +114,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 // separate copies of this module, and two pools would double the connections
 // and leave one open on shutdown.
 const pool = globalThis as typeof globalThis & {
-  __velvetHouseSql?: ReturnType<typeof postgres> | null;
-  __velvetHouseLockSql?: ReturnType<typeof postgres> | null;
+  __trumpCurvesSql?: ReturnType<typeof postgres> | null;
+  __trumpCurvesLockSql?: ReturnType<typeof postgres> | null;
 };
 let _schemaReady: Promise<void> | null = null;
 
@@ -185,9 +185,9 @@ function poolOptions(
 
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseSql)
-    pool.__velvetHouseSql = postgres(DATABASE_URL, poolOptions(5, 60_000));
-  return pool.__velvetHouseSql;
+  if (!pool.__trumpCurvesSql)
+    pool.__trumpCurvesSql = postgres(DATABASE_URL, poolOptions(5, 60_000));
+  return pool.__trumpCurvesSql;
 }
 
 /**
@@ -198,18 +198,18 @@ export function sql() {
  */
 export function lockSql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseLockSql) {
-    pool.__velvetHouseLockSql = postgres(DATABASE_URL, poolOptions(12));
+  if (!pool.__trumpCurvesLockSql) {
+    pool.__trumpCurvesLockSql = postgres(DATABASE_URL, poolOptions(12));
   }
-  return pool.__velvetHouseLockSql;
+  return pool.__trumpCurvesLockSql;
 }
 
 /** Close the connection pool (on shutdown), letting running queries finish. */
 export async function closeDb(): Promise<void> {
-  const s = pool.__velvetHouseSql;
-  const locks = pool.__velvetHouseLockSql;
-  pool.__velvetHouseSql = null;
-  pool.__velvetHouseLockSql = null;
+  const s = pool.__trumpCurvesSql;
+  const locks = pool.__trumpCurvesLockSql;
+  pool.__trumpCurvesSql = null;
+  pool.__trumpCurvesLockSql = null;
   _schemaReady = null;
   await Promise.all([s?.end({ timeout: 5 }), locks?.end({ timeout: 5 })]);
 }
@@ -1056,19 +1056,19 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
 // this module, and an edit in the bot must reach the site at once.
 const SETTINGS_TTL_MS = 30_000;
 type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
-const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
+const cacheHolder = globalThis as typeof globalThis & { __trumpCurvesSettings?: SettingsCache };
 
 /** Forget the settings copy here and in the other server processes. */
 function dropSettingsCache(): void {
-  cacheHolder.__velvetHouseSettings = null;
+  cacheHolder.__trumpCurvesSettings = null;
   broadcast("settings-changed");
 }
 onBroadcast("settings-changed", () => {
-  cacheHolder.__velvetHouseSettings = null;
+  cacheHolder.__trumpCurvesSettings = null;
 });
 
 export async function getSettings(): Promise<Record<string, string>> {
-  const cached = cacheHolder.__velvetHouseSettings;
+  const cached = cacheHolder.__trumpCurvesSettings;
   if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
     return { ...(await cached.value) };
   }
@@ -1079,9 +1079,9 @@ export async function getSettings(): Promise<Record<string, string>> {
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
   })();
   const entry = { at: Date.now(), value };
-  cacheHolder.__velvetHouseSettings = entry;
+  cacheHolder.__trumpCurvesSettings = entry;
   value.catch(() => {
-    if (cacheHolder.__velvetHouseSettings === entry) cacheHolder.__velvetHouseSettings = null;
+    if (cacheHolder.__trumpCurvesSettings === entry) cacheHolder.__trumpCurvesSettings = null;
   });
   return { ...(await value) };
 }

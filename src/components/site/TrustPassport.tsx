@@ -15,7 +15,7 @@ type Locale = "ru" | "en" | "ar";
 
 const COPY = {
   ru: {
-    title: "Паспорт доверия",
+    title: "Проверка анкеты",
     reviewed: "Проверено",
     valid: "Действует до",
     loading: "Загружаем актуальный статус проверки…",
@@ -48,7 +48,7 @@ const COPY = {
     },
   },
   en: {
-    title: "Trust passport",
+    title: "Profile checks",
     reviewed: "Reviewed",
     valid: "Valid until",
     loading: "Loading the current review status…",
@@ -81,7 +81,7 @@ const COPY = {
     },
   },
   ar: {
-    title: "جواز الثقة",
+    title: "فحص الملف",
     reviewed: "تمت المراجعة",
     valid: "صالح حتى",
     loading: "جارٍ تحميل حالة المراجعة الحالية…",
