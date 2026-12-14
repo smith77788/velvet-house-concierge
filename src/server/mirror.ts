@@ -1,15 +1,30 @@
 import { dbAvailable, sql } from "./db";
 import { encryptBackup, decryptBackup } from "./backup-crypto";
 
-// Mirror bots: a guest can stand up their own bot that runs THIS same service
-// (same catalogue, same database) as a resilient alternate entrance — so if the
-// main bot is ever blocked, people still have a working door. The guest sends a
+// Mirror bots: the OWNER can stand up an extra bot that runs THIS same service
+// (same catalogue, same database) as a resilient alternate entrance, so if the
+// main bot is ever blocked, people still have a working door. The owner sends a
 // token from @BotFather; we verify it, store it, and (see src/bot/mirror-run.ts)
-// run a bot instance on it alongside the main one. The creator gets NO admin
-// rights: a mirror is just another front door to the same service.
+// run a bot instance on it alongside the main one.
+//
+// Only an owner (ADMIN_IDS) may add one. Whoever holds a bot token can sign Mini
+// App launch data for any Telegram id, so a token from a guest would be a key to
+// other people's accounts. Mirrors added by anyone else (before this rule) are
+// switched off and never used to run a bot or to verify a sign-in. Even an
+// owner's mirror never signs staff in (src/server/telegram-auth.ts).
 //
 // Tokens are secret, so they are encrypted at rest with a key derived from the
 // main BOT_TOKEN (the same server secret the deployment already holds).
+
+/** Owner ids from ADMIN_IDS (parsed like src/server/telegram-auth.ts, no import cycle). */
+function ownerIds(): number[] {
+  return (process.env.ADMIN_IDS || "")
+    .split(/[^0-9]+/)
+    .map((x) => Number(x))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+}
+
+const isOwner = (id: number | null | undefined): boolean => !!id && ownerIds().includes(id);
 
 export type MirrorRow = {
   botId: number;
@@ -38,7 +53,10 @@ function ensureMirrorSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
-    })();
+    })().catch((e) => {
+      _schema = null;
+      throw e;
+    });
   }
   return _schema;
 }
@@ -74,10 +92,11 @@ export async function validateBotToken(
 
 export type AddMirrorResult =
   | { ok: true; botId: number; username: string; existed: boolean }
-  | { ok: false; reason: "bad_token" | "no_db" | "is_main" };
+  | { ok: false; reason: "bad_token" | "no_db" | "is_main" | "forbidden" };
 
-/** Validate and store a mirror token. Idempotent per bot id (re-adds refresh it). */
+/** Validate and store a mirror token (owners only). Idempotent per bot id. */
 export async function addMirror(token: string, createdBy: number | null): Promise<AddMirrorResult> {
+  if (!isOwner(createdBy)) return { ok: false, reason: "forbidden" };
   if (!dbAvailable()) return { ok: false, reason: "no_db" };
   const me = await validateBotToken(token);
   if (!me) return { ok: false, reason: "bad_token" };
@@ -92,7 +111,7 @@ export async function addMirror(token: string, createdBy: number | null): Promis
     VALUES (${me.id}, ${me.username}, ${enc(token.trim())}, ${createdBy}, true, NULL, now())
     ON CONFLICT (bot_id) DO UPDATE SET
       username = EXCLUDED.username, token_enc = EXCLUDED.token_enc,
-      active = true, last_error = NULL, updated_at = now()`;
+      created_by = EXCLUDED.created_by, active = true, last_error = NULL, updated_at = now()`;
   return { ok: true, botId: me.id, username: me.username, existed: existing.length > 0 };
 }
 
@@ -121,12 +140,39 @@ export async function listMirrors(): Promise<MirrorRow[]> {
   }));
 }
 
-/** Active mirror tokens for the runner and for init-data verification. */
+export const NOT_OWNER_MIRROR_NOTE = "Отключено: зеркала может добавлять только владелец";
+
+/**
+ * Switch off every mirror that was not added by a current owner. Returns how
+ * many were switched off. Runs on every token sync, so a mirror also stops if
+ * its creator is later removed from ADMIN_IDS.
+ */
+export async function disableNonOwnerMirrors(): Promise<number> {
+  if (!dbAvailable()) return 0;
+  await ensureMirrorSchema();
+  const owners = ownerIds();
+  const rows = await sql()<{ bot_id: string }[]>`
+    UPDATE mirror_bots
+       SET active = false, last_error = ${NOT_OWNER_MIRROR_NOTE}, updated_at = now()
+     WHERE active = true
+       AND (created_by IS NULL OR NOT (created_by = ANY(${owners}::bigint[])))
+    RETURNING bot_id`;
+  if (rows.length)
+    console.warn(`[mirror] switched off ${rows.length} mirror(s) not added by an owner`);
+  return rows.length;
+}
+
+/** Active owner-added mirror tokens for the runner and for init-data verification. */
 export async function activeMirrorTokens(): Promise<{ botId: number; token: string }[]> {
   if (!dbAvailable()) return [];
   await ensureMirrorSchema();
+  await disableNonOwnerMirrors();
+  const owners = ownerIds();
+  // The owner filter is repeated here so a mirror switched on by hand in the
+  // database is still never trusted unless an owner added it.
   const rows = await sql()<{ bot_id: string; token_enc: string }[]>`
-    SELECT bot_id, token_enc FROM mirror_bots WHERE active = true`;
+    SELECT bot_id, token_enc FROM mirror_bots
+     WHERE active = true AND created_by = ANY(${owners}::bigint[])`;
   const out: { botId: number; token: string }[] = [];
   for (const r of rows) {
     try {
@@ -138,11 +184,22 @@ export async function activeMirrorTokens(): Promise<{ botId: number; token: stri
   return out;
 }
 
-/** Turn a mirror off (keeps the row) or back on. */
-export async function setMirrorActive(botId: number, active: boolean): Promise<void> {
-  if (!dbAvailable()) return;
+/**
+ * Turn a mirror off (keeps the row) or back on. Only a mirror added by a
+ * current owner can be switched on; returns false when that was refused.
+ */
+export async function setMirrorActive(botId: number, active: boolean): Promise<boolean> {
+  if (!dbAvailable()) return false;
   await ensureMirrorSchema();
-  await sql()`UPDATE mirror_bots SET active = ${active}, updated_at = now() WHERE bot_id = ${botId}`;
+  if (!active) {
+    await sql()`UPDATE mirror_bots SET active = false, updated_at = now() WHERE bot_id = ${botId}`;
+    return true;
+  }
+  const rows = await sql()<{ bot_id: string }[]>`
+    UPDATE mirror_bots SET active = true, last_error = NULL, updated_at = now()
+     WHERE bot_id = ${botId} AND created_by = ANY(${ownerIds()}::bigint[])
+    RETURNING bot_id`;
+  return rows.length > 0;
 }
 
 /** Record why a mirror failed to start, so the admin can see it. */

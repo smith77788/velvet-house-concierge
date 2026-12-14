@@ -18,7 +18,14 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: "db", include: ["src/**/*.db.test.ts"], fileParallelism: false },
+        test: {
+          name: "db",
+          include: ["src/**/*.db.test.ts"],
+          fileParallelism: false,
+          // Test databases record a valid 18+/consent check for every new
+          // profile (src/test-utils/auto-verify.ts); the gate's own test opts out.
+          globalSetup: ["./src/test-utils/db-global-setup.ts"],
+        },
       },
     ],
   },

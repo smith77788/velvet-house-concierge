@@ -266,8 +266,12 @@ async function makeVariant(name: string, width: number): Promise<Buffer | null> 
 // Open-catalogue photos never change under a name, but a profile can later be
 // moved into the closed catalogue, after which its photos must be served only
 // with a signature. So no year-long "immutable": browsers keep a photo for a
-// day, shared caches (CDN/proxy) for an hour.
-const PUBLIC_CACHE = "public, max-age=86400, s-maxage=3600";
+// day, shared caches (CDN/proxy) for an hour. For a week after that the
+// browser shows its copy at once and re-checks it in the background; the
+// check is answered with a tiny 304 (see the ETag below), so a returning
+// guest on mobile data in Russia or the UAE does not download the catalogue
+// again across the ocean. The privacy check still runs on every re-check.
+const PUBLIC_CACHE = "public, max-age=86400, s-maxage=3600, stale-while-revalidate=604800";
 // Signed closed-catalogue photos: the viewer's browser only, never a shared cache.
 const PRIVATE_CACHE = "private, max-age=3600";
 // Privacy could not be checked (DB blip): serve, but let nobody keep a copy.
@@ -306,7 +310,11 @@ async function privatePhoto(name: string): Promise<boolean | null> {
  * Serve a stored file for a /uploads/<name> request. Guards against traversal.
  * `?w=<width>` (one of IMAGE_WIDTHS) returns a resized WebP copy instead.
  */
-export async function serveUpload(pathname: string, search = ""): Promise<Response> {
+export async function serveUpload(
+  pathname: string,
+  search = "",
+  ifNoneMatch: string | null = null,
+): Promise<Response> {
   let rel: string;
   try {
     rel = decodeURIComponent(pathname.replace(/^\/uploads\//, ""));
@@ -337,11 +345,22 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   const headers = (contentType: string): Record<string, string> => ({
     "content-type": contentType,
     "cache-control": cache,
+    etag,
     // Closed-catalogue photos stay out of image search even if a link leaks.
     ...(isPrivate ? { "x-robots-tag": "noindex, noimageindex" } : {}),
   });
   const width = Number(params.get("w"));
-  if ((IMAGE_WIDTHS as readonly number[]).includes(width)) {
+  const sized = (IMAGE_WIDTHS as readonly number[]).includes(width);
+  // A stored name never gets other bytes (new photos and enhanced copies get
+  // new names; resized copies are made from it the same way every time), so
+  // the name and width identify the content. Checked after the privacy gate:
+  // a 304 is only ever given to someone allowed to see the photo.
+  const etag = `"${name}${sized ? `.w${width}` : ""}"`;
+  // Only while the photo is still stored: a deleted one must stop showing.
+  if (ifNoneMatch && etagMatches(ifNoneMatch, etag) && (await stored(name))) {
+    return new Response(null, { status: 304, headers: { etag, "cache-control": cache } });
+  }
+  if (sized) {
     const variant = await readVariant(name, width);
     if (variant) {
       return new Response(new Uint8Array(variant), {
@@ -361,6 +380,20 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   } catch {
     return new Response("Not found", { status: 404 });
   }
+}
+
+const stored = (name: string) =>
+  fs.access(path.join(UPLOAD_DIR, name)).then(
+    () => true,
+    () => false,
+  );
+
+/** If-None-Match holds our tag (or "*"); weak "W/" forms count, as for GET. */
+function etagMatches(header: string, etag: string): boolean {
+  return header
+    .split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""))
+    .some((tag) => tag === etag || tag === "*");
 }
 
 export async function deletePhotoFile(name: string): Promise<void> {

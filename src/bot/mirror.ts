@@ -7,11 +7,13 @@ import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
 import { guestLocale } from "@/server/inquiry";
 
-// «Создать своего бота»: any guest can turn their own @BotFather bot into a
-// mirror of this service — a resilient alternate entrance that runs the same
+// «Создать своего бота»: the OWNER can turn an extra @BotFather bot into a
+// mirror of this service, a resilient alternate entrance that runs the same
 // catalogue and database, so if the main bot is ever blocked people still have
-// a working door. The creator stays an ordinary user with no admin rights; a
-// mirror is just another front door. Owners manage mirrors in the admin menu.
+// a working door. Guests cannot add mirrors: whoever holds a bot token can sign
+// Mini App launch data for any Telegram id (see src/server/mirror.ts), so
+// /mirror is silent for everyone outside ADMIN_IDS. Owners manage mirrors in
+// the admin menu.
 //
 // Callback data: "mir:new" · "mir:x" · "mir:list" · "mir:on|off:<botId>".
 
@@ -102,7 +104,7 @@ const t = (ctx: Context) => T[guestLocale(ctx.from?.language_code)];
 
 export function registerMirror(bot: Bot): void {
   const ask = async (ctx: Context) => {
-    if (!ctx.from) return;
+    if (!ctx.from || !isOwnerId(ctx.from.id)) return;
     const tx = t(ctx);
     if (!dbAvailable()) return void (await ctx.reply(tx.noDb));
     awaiting.set(ctx.from.id, Date.now() + WAIT_MS);
@@ -114,7 +116,7 @@ export function registerMirror(bot: Bot): void {
   };
 
   bot.command("mirror", async (ctx, next) => {
-    if (ctx.chat?.type !== "private") return next();
+    if (ctx.chat?.type !== "private" || !isOwnerId(ctx.from?.id)) return next();
     await ask(ctx);
   });
   bot.callbackQuery("mir:new", async (ctx) => {
@@ -132,6 +134,10 @@ export function registerMirror(bot: Bot): void {
   bot.on("message:text", async (ctx, next) => {
     const uid = ctx.from?.id;
     if (!uid || !awaiting.has(uid) || ctx.chat.type !== "private") return next();
+    if (!isOwnerId(uid)) {
+      awaiting.delete(uid);
+      return next();
+    }
     if ((awaiting.get(uid) ?? 0) < Date.now()) {
       awaiting.delete(uid);
       return next();
@@ -147,7 +153,11 @@ export function registerMirror(bot: Bot): void {
       const res = await addMirror(text, uid);
       if (!res.ok) {
         const msg =
-          res.reason === "is_main" ? tx.isMain : res.reason === "no_db" ? tx.noDb : tx.bad;
+          res.reason === "is_main"
+            ? tx.isMain
+            : res.reason === "no_db" || res.reason === "forbidden"
+              ? tx.noDb
+              : tx.bad;
         // Let them try again right away.
         if (res.reason === "bad_token") awaiting.set(uid, Date.now() + WAIT_MS);
         return void (await ctx.reply(msg, keepMessage()));
@@ -175,8 +185,8 @@ export function registerMirror(bot: Bot): void {
     }
     kb.text("« Настройки", "m:more");
     const text = rows.length
-      ? `<b>🪞 Зеркала (${rows.length})</b>\n\nБоты-зеркала, поднятые пользователями. Нажмите, чтобы включить/выключить.`
-      : "<b>🪞 Зеркала</b>\n\nПока нет. Пользователи создают их кнопкой «Создать своего бота».";
+      ? `<b>🪞 Зеркала (${rows.length})</b>\n\nЗапасные боты, добавленные владельцем. Нажмите, чтобы включить/выключить. Зеркала, добавленные не владельцем, выключены навсегда.`
+      : "<b>🪞 Зеркала</b>\n\nПока нет. Владелец добавляет запасного бота командой /mirror.";
     await ctx
       .editMessageText(text, { parse_mode: "HTML", reply_markup: kb })
       .catch(() => ctx.reply(text, { parse_mode: "HTML", reply_markup: kb }));
@@ -185,8 +195,17 @@ export function registerMirror(bot: Bot): void {
   bot.callbackQuery(/^mir:(on|off):(\d{3,})$/, async (ctx) => {
     if (!mayManage(ctx))
       return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
-    await setMirrorActive(Number(ctx.match[2]), ctx.match[1] === "on").catch(() => {});
-    await ctx.answerCallbackQuery({ text: ctx.match[1] === "on" ? "Включено" : "Выключено" });
+    const on = ctx.match[1] === "on";
+    const done = await setMirrorActive(Number(ctx.match[2]), on).catch(() => false);
+    await ctx.answerCallbackQuery({
+      text: !done
+        ? on
+          ? "Нельзя: это зеркало добавил не владелец."
+          : "Не получилось, попробуйте ещё раз."
+        : on
+          ? "Включено"
+          : "Выключено",
+    });
     // Redraw the list.
     const rows = await listMirrors().catch(() => []);
     const kb = new InlineKeyboard();

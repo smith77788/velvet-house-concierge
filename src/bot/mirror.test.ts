@@ -2,8 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { Bot } from "grammy";
 
-// «Создать своего бота»: a guest sends a token and gets a mirror; the creator
-// gains no admin rights. Owner can list/toggle mirrors. The data layer is mocked.
+// «Создать своего бота»: only the owner can add a mirror; a guest's /mirror is
+// ignored (a bot token could sign any user in). Owner can list/toggle mirrors.
+// The data layer is mocked.
 
 vi.mock("@/server/db", async (orig) => ({ ...(await orig<any>()), dbAvailable: () => true }));
 const addMirror = vi.fn(async (_t: string, _by: number | null) => ({
@@ -77,18 +78,27 @@ const press = (bot: Bot, from: number, data: string) =>
 const last = (calls: any[], m: string) => calls.filter((c) => c.method === m).at(-1)?.payload;
 
 describe("mirror bot creation", () => {
-  it("guides a guest, accepts a token and makes a mirror without admin rights", async () => {
+  it("ignores /mirror and the mirror button from a guest, and never stores a token", async () => {
     addMirror.mockClear();
     const { bot, calls } = harness();
     await text(bot, 9, "/mirror");
+    await press(bot, 9, "mir:new");
+    expect(calls.some((c) => c.method === "sendMessage")).toBe(false);
+    await text(bot, 9, "987654:AAbbccddeeffgghhiijjkkllmmnnooppqq");
+    expect(addMirror).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("guides the owner, accepts a token and adds the mirror", async () => {
+    addMirror.mockClear();
+    const { bot, calls } = harness();
+    await text(bot, 5, "/mirror");
     expect(last(calls, "sendMessage").text).toContain("зеркало");
     expect(last(calls, "sendMessage").text).toContain("BotFather");
 
-    await text(bot, 9, "987654:AAbbccddeeffgghhiijjkkllmmnnooppqq");
-    expect(addMirror).toHaveBeenCalledWith("987654:AAbbccddeeffgghhiijjkkllmmnnooppqq", 9);
-    const ok = last(calls, "sendMessage").text;
-    expect(ok).toContain("@my_mirror_bot");
-    expect(ok).toContain("обычным пользователем");
+    await text(bot, 5, "987654:AAbbccddeeffgghhiijjkkllmmnnooppqq");
+    expect(addMirror).toHaveBeenCalledWith("987654:AAbbccddeeffgghhiijjkkllmmnnooppqq", 5);
+    expect(last(calls, "sendMessage").text).toContain("@my_mirror_bot");
   });
 
   it("owner can open the mirrors list; a non-owner cannot", async () => {
