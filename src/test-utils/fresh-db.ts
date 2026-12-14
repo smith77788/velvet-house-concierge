@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { installAutoVerify } from "./auto-verify";
 
 /**
  * Gives a DB test file its own empty database next to TEST_DATABASE_URL and
@@ -18,5 +19,6 @@ export async function freshDatabase(baseUrl: string, name: string): Promise<stri
     await admin.end();
   }
   url.pathname = `/${dbName}`;
+  await installAutoVerify(url.toString());
   return url.toString();
 }
