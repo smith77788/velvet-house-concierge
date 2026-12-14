@@ -27,6 +27,7 @@ import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
 import { useAppBack } from "@/lib/use-app-back";
 import { cityShareImage } from "@/lib/share-image";
+import { isEmptyCity } from "@/lib/empty-city";
 import type { ProfileRow } from "@/lib/profiles";
 
 const CITY_PRICE_LABEL: Record<string, string> = {
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/cities/$slug")({
     if (!city)
       return seo({ ...SEO_COPY.cities, path: `/cities/${params.slug}`, locale, noindex: true });
     const path = `/cities/${city.slug}`;
+    const catalog = (matches[0]?.loaderData as { catalog?: ProfileRow[] } | undefined)?.catalog;
     const title = {
       ru: CITY_TITLE.ru(city.ruIn),
       en: CITY_TITLE.en(city.en),
@@ -59,12 +61,10 @@ export const Route = createFileRoute("/cities/$slug")({
       description: { ru: city.introRu, en: city.introEn, ar: city.introAr },
       path,
       locale,
-      image: absoluteImage(
-        cityShareImage(
-          (matches[0]?.loaderData as { catalog?: ProfileRow[] } | undefined)?.catalog,
-          city.slug,
-        ),
-      ),
+      // No profile here yet: a search visitor would land on a dead end, so the
+      // page stays out of the index (and out of the sitemap) until one appears.
+      noindex: isEmptyCity(catalog, city.slug),
+      image: absoluteImage(cityShareImage(catalog, city.slug)),
       jsonLd: [
         breadcrumbs(
           [
@@ -124,7 +124,7 @@ function CityPage() {
     t("cta.inquiry"),
     () => {
       haptic.tap();
-      nav({ to: "/contact" });
+      nav({ to: "/contact", search: city ? { city: city.slug } : {} });
     },
     // An unknown city shows a 404, not a screen to send a request from.
     { visible: !!city },
@@ -159,10 +159,11 @@ function CityPage() {
   const facts: { label: string; value: string }[] = [
     { label: t("cities.country"), value: country },
     { label: t("cities.timezone"), value: city.timezone },
-    {
-      label: t("cities.profilesCount"),
-      value: loading || (isError && all.length === 0) ? "—" : String(profiles.length),
-    },
+    // The count only once there is something to count: "Profiles: 0" reads
+    // as "nothing here, leave" to a guest from search.
+    ...(!loading && profiles.length > 0
+      ? [{ label: t("cities.profilesCount"), value: String(profiles.length) }]
+      : []),
     // The lowest guide price in the city, once the agency has set guides.
     ...(cheapest?.priceGuide
       ? [
@@ -300,17 +301,25 @@ function CityPage() {
             )}
           </>
         ) : (
+          // No profile in this city: not a dead end but a personal match, with
+          // one clear way forward (the request form, this city already chosen).
           <Reveal className="py-12 md:py-16 border-y border-line grid md:grid-cols-12 gap-6 items-end">
-            <p className="md:col-span-8 serif text-[1.375rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance">
-              {t("cities.empty")}
-            </p>
+            <div className="md:col-span-8">
+              <h3 className="serif text-[1.375rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance">
+                {t("cities.match.title")}
+              </h3>
+              <p className="mt-4 max-w-xl text-[0.9375rem] leading-relaxed text-ink-2">
+                {t("cities.match.desc")}
+              </p>
+            </div>
             <div className="md:col-span-4 md:justify-self-end">
               <Link
                 to="/contact"
+                search={{ city: city.slug }}
                 onClick={() => haptic.tap()}
                 className="btn-primary w-full md:w-auto"
               >
-                {t("cta.inquiry")}
+                {t("cities.match.cta")}
                 <ArrowRight
                   className="w-4 h-4 rtl:rotate-180"
                   strokeWidth={1.5}
