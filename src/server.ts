@@ -295,8 +295,17 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     // www.<domain> ↔ <domain>: one address for guests and search engines.
     const toMain = canonicalRedirect(request);
     if (toMain) return toMain;
+    // Browsers and Telegram's link fetcher ask for /favicon.ico on their own.
+    // There is no such file, so each request rendered the whole 404 page
+    // (~35 KB) across the ocean; send them to the real icon instead.
+    if (url.pathname === "/favicon.ico") {
+      return new Response(null, {
+        status: 301,
+        headers: { location: "/brand/favicon-64.png", "cache-control": "public, max-age=86400" },
+      });
+    }
     if (url.pathname.startsWith("/uploads/")) {
-      return await serveUpload(url.pathname, url.search);
+      return await serveUpload(url.pathname, url.search, request.headers.get("if-none-match"));
     }
     // Inline-card pictures (JPEG, the only format Telegram takes there).
     if (url.pathname.startsWith("/share/") && request.method === "GET") {

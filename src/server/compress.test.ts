@@ -1,3 +1,4 @@
+import { brotliDecompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { maybeCompress } from "./compress";
 
@@ -8,8 +9,18 @@ const html = (body = page, extra: Record<string, string> = {}) =>
   new Response(body, { headers: { "content-type": "text/html; charset=utf-8", ...extra } });
 
 describe("maybeCompress", () => {
-  it("gzips HTML for browsers that accept it", async () => {
-    const res = maybeCompress(req(), html());
+  it("prefers brotli when the browser accepts it", async () => {
+    const res = maybeCompress(req("gzip, deflate, br"), html());
+    expect(res.headers.get("content-encoding")).toBe("br");
+    expect(res.headers.get("vary")).toMatch(/Accept-Encoding/);
+    expect(res.headers.get("content-length")).toBeNull();
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(body.length).toBeLessThan(page.length / 10);
+    expect(brotliDecompressSync(body).toString()).toBe(page);
+  });
+
+  it("gzips HTML for browsers without brotli", async () => {
+    const res = maybeCompress(req("gzip, deflate"), html());
     expect(res.headers.get("content-encoding")).toBe("gzip");
     expect(res.headers.get("vary")).toMatch(/Accept-Encoding/);
     const raw = await new Response(res.body!.pipeThrough(new DecompressionStream("gzip"))).text();
@@ -36,7 +47,7 @@ describe("maybeCompress", () => {
     const refused = html(page);
     expect(maybeCompress(req("gzip;q=0"), refused)).toBe(refused);
 
-    const compressed = maybeCompress(req("br, gzip;q=0.8"), html(page));
+    const compressed = maybeCompress(req("br;q=0, gzip;q=0.8"), html(page));
     expect(compressed.headers.get("content-encoding")).toBe("gzip");
     expect(compressed.headers.get("vary")).toBe("Accept-Encoding");
   });
