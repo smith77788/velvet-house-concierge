@@ -14,6 +14,7 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 //
 // Declared separately: the Lovable config types only list a subset of Nitro's
 // options, but forwards the whole object to Nitro (so `plugins` does apply).
+const DAY_CACHE = "public, max-age=86400, stale-while-revalidate=604800";
 const nitro = {
   preset: "node-server",
   // Nitro v3 server plugin: launches the Telegram bot at container boot,
@@ -25,11 +26,19 @@ const nitro = {
   // Logos and icons have fixed names (not hashed like /assets), so without a
   // header every Mini App launch re-checks them, including the 144 KB splash
   // logo. A day is long enough to skip that, short enough for a logo change.
-  routeRules: {
-    "/brand/**": {
-      headers: { "cache-control": "public, max-age=86400, stale-while-revalidate=604800" },
-    },
-  },
+  // The other fixed-name pictures in public/ (old icon paths, the link
+  // preview, promo and bot pictures) get the same day: without it a guest
+  // re-checked each one across the ocean on every visit.
+  routeRules: Object.fromEntries(
+    [
+      "/brand/**",
+      "/favicon-32.png",
+      "/apple-touch-icon.png",
+      "/og.jpg",
+      "/promo/**",
+      "/bot-ui/**",
+    ].map((route) => [route, { headers: { "cache-control": DAY_CACHE } }]),
+  ),
 };
 
 // Server-function files declare zod schemas at module level. In the browser

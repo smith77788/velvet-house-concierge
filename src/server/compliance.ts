@@ -3,7 +3,9 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 // Age and consent records. Every published person must be an adult who agreed
 // to be published: a manager checks a document and the consent, and the app
 // keeps who checked, when and what kind of document — never the document
-// itself. Guests see only "18+ confirmed".
+// itself. Guests see only "18+ confirmed". The database enforces it: without
+// both valid records a profile cannot stay published (ensurePublicationGate in
+// db.ts), and clearing either record hides the profile everywhere at once.
 
 export const AGE_DOCS = ["passport", "foreign_passport", "id_card", "driver_license"] as const;
 export type AgeDoc = (typeof AGE_DOCS)[number];
@@ -134,6 +136,18 @@ export async function setAgeCheck(
       age_checked_at = EXCLUDED.age_checked_at, age_checked_by = EXCLUDED.age_checked_by,
       age_doc = EXCLUDED.age_doc, age_expires_at = EXCLUDED.age_expires_at,
       age_revoked_at = EXCLUDED.age_revoked_at, updated_at = now()`;
+  // The database hid the profile already (publication gate in db.ts); also
+  // take its post out of the info channel right away.
+  if (!doc) await retractHeldPost(profileId);
+}
+
+async function retractHeldPost(profileId: string): Promise<void> {
+  try {
+    const { retractAnnouncement } = await import("./channel");
+    await retractAnnouncement(profileId);
+  } catch (e) {
+    console.error("[compliance] channel retract failed:", (e as Error).message);
+  }
 }
 
 /** Record or clear the person's consent to be published. */
@@ -151,6 +165,7 @@ export async function setConsent(profileId: string, on: boolean, by: string): Pr
       consent_at = EXCLUDED.consent_at, consent_by = EXCLUDED.consent_by,
       consent_expires_at = EXCLUDED.consent_expires_at,
       consent_revoked_at = EXCLUDED.consent_revoked_at, updated_at = now()`;
+  if (!on) await retractHeldPost(profileId);
 }
 
 export type ComplianceOverviewRow = ComplianceRecord & {

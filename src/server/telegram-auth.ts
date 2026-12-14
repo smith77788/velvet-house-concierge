@@ -153,17 +153,18 @@ export function verifyInitDataDetailed(
     .sort()
     .join("\n");
 
-  // The main bot signs most launches; a guest's own mirror bot signs its own.
-  // Try the main token first, then each active mirror token, so the Mini App
-  // authorizes a mirror's users exactly as it does the main bot's. The data,
-  // age and replay checks below are identical whichever bot signed it.
+  // The main bot signs most launches; an owner-added mirror bot signs its own.
+  // Try the main token first, then each active mirror token. A mirror token is
+  // a second key that can sign ANY user id, so its signature is trusted less:
+  // it may identify a guest, but never an owner or a manager (see below).
   const given = Buffer.from(/^[0-9a-f]+$/i.test(hash) ? hash : "", "hex");
   const signedByOne = (candidate: string): boolean => {
     const secretKey = crypto.createHmac("sha256", "WebAppData").update(candidate).digest();
     const computed = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest();
     return computed.length === given.length && crypto.timingSafeEqual(computed, given);
   };
-  if (!signedByOne(token) && !mirrorTokens().some(signedByOne)) {
+  const byMain = signedByOne(token);
+  if (!byMain && !mirrorTokens().some(signedByOne)) {
     return { ok: false, reason: "bad_signature" };
   }
 
@@ -201,6 +202,12 @@ export function verifyInitDataDetailed(
       (user.language_code !== undefined && typeof user.language_code !== "string")
     )
       return { ok: false, reason: "no_init_data", authDate };
+    // Staff sign in only through the main bot (or the website). Launch data
+    // signed by a mirror bot for an owner's or a manager's id is refused, so a
+    // mirror token can never open the admin panel or staff-only data.
+    if (!byMain && (isOwnerId(user.id) || staffIds().includes(user.id))) {
+      return { ok: false, reason: "bad_signature", authDate };
+    }
     // Key on Telegram's signed hash, not the raw query string. Equivalent
     // parameter ordering/escaping must not create a replayable second key.
     if (replayGuard && !replayGuard.consume(hash, authDate + maxAgeSeconds)) {
