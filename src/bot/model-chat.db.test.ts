@@ -327,6 +327,48 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect((await appChatList(APP))[0].unread).toBe(0);
   });
 
+  it.each(["client", "model"] as const)(
+    "does not wait on a busy chat row just to mark the %s side read",
+    async (side) => {
+      const { sql } = await import("@/server/db");
+      const { openChat, storeChatMessage, chatMessages, chatReadId, markChatRead } =
+        await import("@/server/model-chat");
+      const other = side === "model" ? "client" : "model";
+      const { chat: opened } = await openChat(
+        { profileId, recipient: MODEL, name: "Fixture", published: true },
+        { id: side === "client" ? 6801 : 6802, name: "Lock fixture" },
+      );
+      await storeChatMessage({ chatId: opened.id, sender: other, text: "Local message" });
+      const last = (await chatMessages(opened.id)).at(-1)!;
+      let pending: Promise<void> | undefined;
+      try {
+        await sql().begin(async (tx) => {
+          await tx`SELECT id FROM model_chats WHERE id = ${opened.id} FOR NO KEY UPDATE`;
+          pending = markChatRead(opened.id, side, last.id);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const finished = await Promise.race([
+              pending.then(() => true),
+              new Promise<false>((resolve) => {
+                timer = setTimeout(() => resolve(false), 1000);
+              }),
+            ]);
+            expect(finished, "optional read marker waited for the row lock").toBe(true);
+            expect(await chatReadId(opened.id, side)).toBe(0);
+          } finally {
+            clearTimeout(timer);
+          }
+        });
+      } finally {
+        // Let the baseline's queued UPDATE finish after releasing the lock.
+        await pending;
+      }
+      await markChatRead(opened.id, side, last.id);
+      expect(await chatReadId(opened.id, side)).toBe(last.id);
+      expect(await chatReadId(opened.id, other)).toBe(0);
+    },
+  );
+
   it("the model shares contacts from the app; they show up in the conversation", async () => {
     const { openChatFor, shareContacts } = await import("@/server/model-chat-delivery");
     const { chatMessages } = await import("@/server/model-chat");

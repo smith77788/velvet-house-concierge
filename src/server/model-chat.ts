@@ -679,10 +679,17 @@ export async function markChatRead(
 ): Promise<void> {
   if (!Number.isSafeInteger(last) || last <= 0) return;
   await ensureModelChatSchema();
-  if (side === "client")
-    await sql()`UPDATE model_chats SET client_read_id = GREATEST(client_read_id, ${last}) WHERE id = ${chatId}`;
-  else
-    await sql()`UPDATE model_chats SET model_read_id = GREATEST(model_read_id, ${last}) WHERE id = ${chatId}`;
+  const s = sql();
+  const marker = s(side === "client" ? "client_read_id" : "model_read_id");
+  // This marker is optional. A busy chat row must not hold up the thread
+  // response. Skip conflicting row locks in the same statement; do not
+  // retry or keep detached writes running after the response.
+  await s`
+    UPDATE model_chats SET ${marker} = GREATEST(${marker}, ${last})
+    WHERE id = (
+      SELECT id FROM model_chats WHERE id = ${chatId} AND ${marker} < ${last}
+      FOR NO KEY UPDATE SKIP LOCKED
+    )`;
 }
 
 /** The newest message this side has seen in the app (0 if never opened there). */
