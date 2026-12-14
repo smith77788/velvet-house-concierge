@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createInitDataReplayGuard, isAdminUser, verifyInitDataDetailed } from "./telegram-auth";
+import {
+  createInitDataReplayGuard,
+  isAdminUser,
+  requireAdmin,
+  setStaffIds,
+  verifyInitDataDetailed,
+} from "./telegram-auth";
 import { setMirrorTokens } from "./mirror-tokens";
 
 const TOKEN = "123456:TEST-token";
@@ -31,6 +37,31 @@ describe("verifyInitDataDetailed", () => {
   it("accepts correctly signed data", () => {
     const r = verifyInitDataDetailed(sign({ auth_date: now(), user }));
     expect(r).toMatchObject({ ok: true, user: { id: 42 } });
+  });
+
+  it("never signs an owner or a manager in with a mirror bot's signature", () => {
+    const MIRROR = "987654:MIRROR-token";
+    setMirrorTokens([MIRROR]);
+    process.env.ADMIN_IDS = "5";
+    setStaffIds([6]);
+    try {
+      for (const id of [5, 6]) {
+        const forged = sign(
+          { auth_date: now(), user: JSON.stringify({ id, first_name: "X" }) },
+          MIRROR,
+        );
+        expect(verifyInitDataDetailed(forged)).toMatchObject({
+          ok: false,
+          reason: "bad_signature",
+        });
+        expect(() => requireAdmin(forged)).toThrow("UNAUTHORIZED");
+        // The main bot's signature for the same staff member still works.
+        const real = sign({ auth_date: now(), user: JSON.stringify({ id, first_name: "X" }) });
+        expect(requireAdmin(real).id).toBe(id);
+      }
+    } finally {
+      setStaffIds([]);
+    }
   });
 
   it("rejects data signed with another token", () => {
