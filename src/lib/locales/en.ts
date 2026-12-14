@@ -328,8 +328,10 @@ export const en: Partial<Record<DictKey, string>> = {
   "cities.openCatalog": "View in catalogue",
   "cities.travelFrom": "From other cities — open to travel",
   "cities.travelNote": "Travel is by arrangement with the concierge.",
-  "cities.empty":
-    "There are no published profiles in this city yet. Send a private inquiry and the concierge will suggest options.",
+  "cities.match.title": "We'll match you personally",
+  "cities.match.desc":
+    "There are no open profiles here right now, but the concierge will find options for you: verified 18+ profiles, including those ready to travel. Describe your evening and we'll reply in Telegram, discreetly and with no obligation.",
+  "cities.match.cta": "Send a request",
   "cities.explore": "Explore",
   "home.how.eyebrow": "Process",
 

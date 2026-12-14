@@ -31,4 +31,22 @@ describe("command palette", () => {
     const drafts = PLACEHOLDER_PROFILES.map((p) => ({ ...p, status: "draft" as const }));
     expect(paletteResults(first.name, drafts, "en").some((i) => i.kind === "profile")).toBe(false);
   });
+
+  it("offers only cities that have a profile once the catalogue is loaded", () => {
+    const [first] = PLACEHOLDER_PROFILES;
+    const loc = (citySlug: string) => [{ citySlug, primary: true, order: 0 }];
+    const inMoscow = [{ ...first, citySlug: "moscow", locations: loc("moscow") }];
+    expect(paletteResults("Kazan", inMoscow, "en").some((i) => i.kind === "city")).toBe(false);
+    expect(paletteResults("Moscow", inMoscow, "en")[0]).toMatchObject({
+      kind: "city",
+      slug: "moscow",
+    });
+    // Drafts do not make a city live.
+    const draft = [
+      { ...first, citySlug: "kazan", locations: loc("kazan"), status: "draft" as const },
+    ];
+    expect(
+      paletteResults("Kazan", [...inMoscow, ...draft], "en").some((i) => i.kind === "city"),
+    ).toBe(false);
+  });
 });

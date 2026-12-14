@@ -3,6 +3,7 @@
 // already access-checked catalogue.
 
 import { CITIES, cityName } from "./cities";
+import { profileMatchesCity } from "./profile-locations";
 import { matchesSearch, normalizeSearch, type ProfileRow } from "./profiles";
 
 export type PaletteItem =
@@ -118,7 +119,14 @@ export function paletteResults(
   const people: PaletteItem[] = profiles
     .filter((p) => p.status !== "draft" && matchesSearch(p, query))
     .map(toItem);
-  const cities: PaletteItem[] = CITIES.filter((c) => has(c.ru, c.en, c.ar, c.slug)).map((c) => ({
+  // Only cities with a profile to show: an empty city page is a dead end. With
+  // no profile at all (catalogue still loading or failed) every city stays.
+  const listed = profiles.filter((p) => p.status !== "draft");
+  const cities: PaletteItem[] = CITIES.filter(
+    (c) =>
+      has(c.ru, c.en, c.ar, c.slug) &&
+      (listed.length === 0 || listed.some((p) => profileMatchesCity(p, c.slug))),
+  ).map((c) => ({
     kind: "city",
     key: `city:${c.slug}`,
     label: cityName(c.slug, locale),
