@@ -5,6 +5,7 @@ const fakes = vi.hoisted(() => ({
   send: vi.fn(),
   markRead: vi.fn(),
   messages: vi.fn(),
+  messagesAfter: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-start", async (load) => ({
@@ -30,6 +31,7 @@ vi.mock("@/server/model-chat", async (load) => ({
   getChat: fakes.getChat,
   markChatRead: fakes.markRead,
   chatMessages: fakes.messages,
+  chatMessagesAfter: fakes.messagesAfter,
   chatReadId: async () => 0,
 }));
 vi.mock("@/server/model-chat-delivery", async (load) => ({
@@ -105,9 +107,33 @@ it("keeps the read acknowledgement on a successful thread fetch", async () => {
   ]);
   const thread = await appChatThread({ data: { initData: "fixture", chatId: id } });
   expect(thread).toMatchObject({ ok: true, messages: [{ id: 7, mine: false }] });
-  expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client");
+  expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client", 7);
   expect(fakes.messages.mock.invocationCallOrder[0]).toBeLessThan(
     fakes.markRead.mock.invocationCallOrder[0],
   );
   expect(fakes.send).not.toHaveBeenCalled();
+});
+
+it("acknowledges only the last row on an incremental page, not the live maximum", async () => {
+  fakes.messagesAfter.mockResolvedValue(
+    Array.from({ length: 200 }, (_, i) => ({
+      id: i + 8,
+      sender: "model",
+      text: "fixture reply",
+      media: null,
+      created_at: new Date(1000),
+    })),
+  );
+  const thread = await appChatThread({ data: { initData: "fixture", chatId: id, after: 7 } });
+  expect(thread.ok && thread.messages).toHaveLength(200);
+  expect(fakes.messagesAfter).toHaveBeenCalledExactlyOnceWith(id, 7);
+  expect(fakes.messages).not.toHaveBeenCalled();
+  expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client", 207);
+});
+
+it("does not acknowledge an empty page or use the caller's cursor as a read marker", async () => {
+  fakes.messagesAfter.mockResolvedValue([]);
+  const thread = await appChatThread({ data: { initData: "fixture", chatId: id, after: 999 } });
+  expect(thread).toMatchObject({ ok: true, messages: [] });
+  expect(fakes.markRead).not.toHaveBeenCalled();
 });

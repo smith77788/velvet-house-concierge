@@ -309,11 +309,22 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
       unread: 1,
       lastText: "Ответ из бота",
     });
-    await markChatRead(opened.chat.id, "client");
+    const last = (await chatMessages(opened.chat.id)).at(-1)!;
+    await markChatRead(opened.chat.id, "client", last.id);
     expect((await appChatList(APP))[0].unread).toBe(0);
     const modelView = (await appChatList(MODEL)).find((c) => c.id === opened.chat.id)!;
     expect(modelView.title).toMatch(/^Гость [0-9A-F]{4} · Анна$/);
     expect((await chatMessages(opened.chat.id)).map((m) => m.sender)).toEqual(["client", "model"]);
+    // The user's prior page is fixed. A reply can arrive before its read
+    // acknowledgement is persisted and is not part of those returned bytes.
+    await text(MODEL, "Более новое сообщение", relayed.id);
+    expect((await appChatList(APP))[0].unread).toBe(1);
+    await markChatRead(opened.chat.id, "client", last.id);
+    expect((await appChatList(APP))[0].unread).toBe(1);
+    const newer = (await chatMessages(opened.chat.id)).at(-1)!;
+    await markChatRead(opened.chat.id, "client", newer.id);
+    await markChatRead(opened.chat.id, "client", last.id);
+    expect((await appChatList(APP))[0].unread).toBe(0);
   });
 
   it("the model shares contacts from the app; they show up in the conversation", async () => {
