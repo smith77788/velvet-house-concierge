@@ -3,6 +3,7 @@ import { CHANNEL_POSTS } from "./channel-posts";
 import { fillPostPrices, postPricesFrom } from "@/lib/channel-post-copy";
 import { PROMO_CARD_KEYS } from "@/server/promo-card";
 import { MAX_CHANNEL_CAPTION_LENGTH } from "@/server/channel";
+import { CRUDE, FORBIDDEN } from "@/server/ai-staff/content";
 
 describe("channel promo posts", () => {
   it("every post maps to a real poster and a channel-safe caption", () => {
@@ -18,6 +19,26 @@ describe("channel promo posts", () => {
         expect("app" in b || "start" in b, p.key).toBe(true);
       }
     }
+  });
+
+  it("stays within the brand's hard limits: 18+, no explicit or crude words, our brand only", () => {
+    for (const p of CHANNEL_POSTS) {
+      const text = fillPostPrices(p.caption).replace(/<[^>]+>/g, "");
+      expect(text, p.key).toContain("18+");
+      expect(text, p.key).toContain("Trump Curves");
+      expect(FORBIDDEN.test(text), p.key).toBe(false);
+      expect(CRUDE.test(text), p.key).toBe(false);
+      expect(/rasputin|распутин|velvet|golden dolls/i.test(text), p.key).toBe(false);
+      // The only money in a post is the price of catalogue access.
+      expect(/\d\s*(₽|руб|\$|usd)/i.test(p.caption), p.key).toBe(false);
+    }
+  });
+
+  it("catches crude and masked words but not ordinary ones", () => {
+    for (const bad of ["вечер х*йня", "приехал крокодил", "без е*ли мозгов", "бля"])
+      expect(CRUDE.test(bad), bad).toBe(true);
+    for (const ok of ["свежего хлеба", "худой ужин", "небольшой", "учебная", "Trump Curves"])
+      expect(CRUDE.test(ok), ok).toBe(false);
   });
 
   it("keeps post keys unique", () => {

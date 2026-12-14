@@ -9,16 +9,16 @@ export const PICK_PREFIX = "#";
 
 /** Ready-made posts (keys match CHANNEL_POSTS and public/promo/<key>.jpg). */
 export const SHARE_POSTS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "girls", label: "Живые анкеты" },
-  { key: "today", label: "Свободны сегодня" },
+  { key: "girls", label: "Время не купишь" },
+  { key: "today", label: "Перезагрузка сегодня" },
   { key: "premium", label: "Закрытый каталог" },
-  { key: "elite", label: "Элитный эскорт" },
-  { key: "evening", label: "Вечер под ключ" },
-  { key: "vip", label: "VIP-вечер" },
-  { key: "travel", label: "Сопровождение в поездке" },
-  { key: "verified", label: "Проверенные анкеты" },
-  { key: "privacy", label: "Полная анонимность" },
-  { key: "concierge", label: "Личный консьерж" },
+  { key: "elite", label: "Спутница твоего уровня" },
+  { key: "evening", label: "Без лишних слов" },
+  { key: "vip", label: "Высший разряд — дорого?" },
+  { key: "travel", label: "Локация — не вопрос" },
+  { key: "verified", label: "Фото = реальность" },
+  { key: "privacy", label: "Никто не узнает" },
+  { key: "concierge", label: "Минимум действий" },
   { key: "gift", label: "Подарить доступ" },
 ];
 
