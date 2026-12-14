@@ -252,7 +252,7 @@ export function isAdminUser(user: TgUser | null): boolean {
 
 /**
  * The website signs admins in the same way as clients: the Telegram Login
- * Widget session cookie (signed with BOT_TOKEN, SameSite=Lax). Outside a
+ * Widget session cookie (signed with SESSION_SECRET, SameSite=Lax). Outside a
  * request (the bot, tests) there is no cookie.
  */
 export function sessionUser(): TgUser | null {
