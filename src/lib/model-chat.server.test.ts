@@ -4,6 +4,7 @@ const fakes = vi.hoisted(() => ({
   getChat: vi.fn(),
   send: vi.fn(),
   markRead: vi.fn(),
+  readId: vi.fn(),
   messages: vi.fn(),
   messagesAfter: vi.fn(),
 }));
@@ -32,7 +33,7 @@ vi.mock("@/server/model-chat", async (load) => ({
   markChatRead: fakes.markRead,
   chatMessages: fakes.messages,
   chatMessagesAfter: fakes.messagesAfter,
-  chatReadId: async () => 0,
+  chatReadId: fakes.readId,
 }));
 vi.mock("@/server/model-chat-delivery", async (load) => ({
   ...(await load<typeof import("@/server/model-chat-delivery")>()),
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   fakes.getChat.mockResolvedValue(chat);
   fakes.markRead.mockResolvedValue(undefined);
+  fakes.readId.mockResolvedValue(0);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -135,5 +137,46 @@ it("does not acknowledge an empty page or use the caller's cursor as a read mark
   fakes.messagesAfter.mockResolvedValue([]);
   const thread = await appChatThread({ data: { initData: "fixture", chatId: id, after: 999 } });
   expect(thread).toMatchObject({ ok: true, messages: [] });
+  expect(fakes.markRead).not.toHaveBeenCalled();
+});
+
+it("returns an already loaded thread even when its own read marker cannot be saved", async () => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  fakes.messages.mockResolvedValue([
+    { id: 7, sender: "model", text: "fixture reply", media: null, created_at: new Date(1000) },
+  ]);
+  fakes.markRead.mockRejectedValueOnce(new Error("private database diagnostic"));
+  fakes.readId.mockResolvedValueOnce(5);
+  const thread = await appChatThread({ data: { initData: "fixture", chatId: id } });
+  expect(thread).toMatchObject({
+    ok: true,
+    chat: { peerReadId: 5 },
+    messages: [{ id: 7, mine: false, text: "fixture reply" }],
+  });
+  expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client", 7);
+  expect(log).toHaveBeenCalledExactlyOnceWith("[chat] read marker could not be saved");
+  expect(fakes.send).not.toHaveBeenCalled();
+});
+
+it("does not acknowledge messages when the thread response cannot be built", async () => {
+  const fault = new Error("fixture response unavailable");
+  fakes.messages.mockResolvedValue([
+    { id: 7, sender: "model", text: "fixture reply", media: null, created_at: new Date(1000) },
+  ]);
+  fakes.readId.mockRejectedValueOnce(fault);
+  await expect(appChatThread({ data: { initData: "fixture", chatId: id } })).rejects.toBe(fault);
+  expect(fakes.markRead).not.toHaveBeenCalled();
+  expect(fakes.send).not.toHaveBeenCalled();
+});
+
+it("never reads or acknowledges a thread belonging to another actor", async () => {
+  fakes.getChat.mockResolvedValueOnce({ ...chat, client_tg_id: 9999 });
+  await expect(appChatThread({ data: { initData: "fixture", chatId: id } })).resolves.toEqual({
+    ok: false,
+    reason: "missing",
+  });
+  expect(fakes.messages).not.toHaveBeenCalled();
+  expect(fakes.messagesAfter).not.toHaveBeenCalled();
+  expect(fakes.readId).not.toHaveBeenCalled();
   expect(fakes.markRead).not.toHaveBeenCalled();
 });

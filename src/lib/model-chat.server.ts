@@ -374,10 +374,7 @@ export const appChatThread = createServerFn({ method: "POST" })
     const msgs = data.after
       ? await chatMessagesAfter(chat.id, data.after)
       : await chatMessages(chat.id, 200);
-    // A later insert must not acknowledge messages outside this returned page.
-    const last = msgs.at(-1);
-    if (last) await markChatRead(chat.id, role, last.id);
-    return {
+    const thread: AppThread = {
       ok: true,
       chat: {
         id: chat.id,
@@ -417,6 +414,17 @@ export const appChatThread = createServerFn({ method: "POST" })
         at: new Date(m.created_at).toISOString(),
       })),
     };
+    // Advance only to a returned message, after the response is assembled.
+    // A marker write failure does not make these messages unavailable.
+    const last = thread.messages.at(-1);
+    if (last) {
+      try {
+        await markChatRead(chat.id, role, last.id);
+      } catch {
+        console.warn("[chat] read marker could not be saved");
+      }
+    }
+    return thread;
   });
 
 export type AppSendResult =
