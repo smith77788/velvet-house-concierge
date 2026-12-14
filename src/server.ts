@@ -29,6 +29,7 @@ import { startMirrorTokenSync } from "./server/mirror-tokens";
 import { startMirrors } from "./bot/mirror-run";
 import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/server-fn-guard";
 import { runsBackgroundWork } from "./server/cluster-ipc";
+import { startComplianceGate } from "./server/compliance-gate";
 import { canonicalRedirect } from "./server/canonical-host";
 
 // Start the Telegram bot alongside the web server (single Railway service).
@@ -67,8 +68,9 @@ try {
   console.error("[sessions] sync start failed:", e);
 }
 // Mirror bots' tokens: every process caches them so the Mini App can authorize
-// initData signed by a guest's mirror bot (verifyInitDataDetailed), not only the
-// leader that actually polls those bots.
+// initData signed by an owner-added mirror bot (verifyInitDataDetailed), not
+// only the leader that actually polls those bots. Mirror signatures never sign
+// staff in.
 try {
   startMirrorTokenSync();
 } catch (e) {
@@ -97,6 +99,13 @@ if (runsBackgroundWork()) {
   startMarketingJobs();
   // «Премьера»: open resources whose set time has come.
   startPassJobs();
+  // 18+/consent gate: hide profiles whose records expired and pull their
+  // channel posts (the database already hides cleared/revoked ones at once).
+  try {
+    startComplianceGate();
+  } catch (e) {
+    console.error("[compliance] gate start failed:", e);
+  }
   // Guests' mirror bots: one long-polling instance per active mirror token,
   // running this same escort service as a resilient alternate entrance. Leader
   // only (one poller per token); isolated so a bad mirror never affects us.
