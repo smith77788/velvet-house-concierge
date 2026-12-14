@@ -61,6 +61,28 @@ describe("photo uploads", () => {
     expect(uploads.lastPhotoRequestAt()).toBeGreaterThan(Date.now() - 5000);
   });
 
+  it("answers a repeat visit with 304 instead of the photo, until it is deleted", async () => {
+    const name = (await uploads.savePhoto(await photo(800, 1000)))!;
+    const first = await uploads.serveUpload(`/uploads/${name}`, "?w=480");
+    const etag = first.headers.get("etag")!;
+    expect(etag).toBe(`"${name}.w480"`);
+    expect(first.headers.get("cache-control")).toMatch(/stale-while-revalidate/);
+    // The full-size file and another width carry their own tags.
+    const full = await uploads.serveUpload(`/uploads/${name}`);
+    expect(full.headers.get("etag")).toBe(`"${name}"`);
+
+    const again = await uploads.serveUpload(`/uploads/${name}`, "?w=480", `W/${etag}`);
+    expect(again.status).toBe(304);
+    expect(again.headers.get("etag")).toBe(etag);
+    expect(await again.arrayBuffer()).toHaveProperty("byteLength", 0);
+    const otherWidth = await uploads.serveUpload(`/uploads/${name}`, "?w=720", etag);
+    expect(otherWidth.status).toBe(200);
+
+    await uploads.deletePhotoFile(name);
+    const gone = await uploads.serveUpload(`/uploads/${name}`, "?w=480", etag);
+    expect(gone.status).toBe(404);
+  });
+
   it("ignores unsupported widths and refuses paths outside the folder", async () => {
     const name = (await uploads.savePhoto(await photo(800, 1000)))!;
     const res = await uploads.serveUpload(`/uploads/${name}`, "?w=123");

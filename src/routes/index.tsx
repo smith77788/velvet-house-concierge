@@ -144,7 +144,7 @@ function RecentChip({ profile }: { profile: ProfileRow }) {
         <span className="recent-chip-photo">
           {profile.heroImageUrl ? (
             <img
-              src={photoSrc(profile.heroImageUrl, 480)}
+              src={photoSrc(profile.heroImageUrl, 360)}
               alt=""
               loading="lazy"
               decoding="async"
