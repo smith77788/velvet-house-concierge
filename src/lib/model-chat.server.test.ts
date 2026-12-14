@@ -4,6 +4,7 @@ const fakes = vi.hoisted(() => ({
   getChat: vi.fn(),
   send: vi.fn(),
   markRead: vi.fn(),
+  messages: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-start", async (load) => ({
@@ -28,16 +29,29 @@ vi.mock("@/server/model-chat", async (load) => ({
   ...(await load<typeof import("@/server/model-chat")>()),
   getChat: fakes.getChat,
   markChatRead: fakes.markRead,
+  chatMessages: fakes.messages,
+  chatReadId: async () => 0,
 }));
 vi.mock("@/server/model-chat-delivery", async (load) => ({
   ...(await load<typeof import("@/server/model-chat-delivery")>()),
   sendFromApp: fakes.send,
+  sendBlockReason: async () => null,
 }));
 
-const { appChatSend } = await import("./model-chat.server");
+vi.mock("@/server/privacy", async (load) => ({
+  ...(await load<typeof import("@/server/privacy")>()),
+  getChatTtl: async () => 0,
+}));
+
+const { appChatSend, appChatThread } = await import("./model-chat.server");
 const id = "00000000-0000-4000-8000-000000000001";
-const chat = { id, client_tg_id: 1001, recipient_tg_id: 2001, status: "open" };
-const privateDetails = "private-read-marker-fixture";
+const chat = {
+  id,
+  client_tg_id: 1001,
+  recipient_tg_id: 2001,
+  status: "open",
+  profile_name: "Fixture",
+};
 const send = (initData = "fixture") =>
   appChatSend({ data: { initData, chatId: id, text: "fixture message" } });
 
@@ -50,27 +64,18 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("app chat send result", () => {
   it.each([true, false])(
-    "keeps the archived success and delivered=%s when the optional read marker fails",
+    "returns the archived result (delivered=%s) without marking unseen messages as read",
     async (delivered) => {
       fakes.send.mockResolvedValue({ ok: true, delivered });
-      fakes.markRead.mockRejectedValue(new Error(privateDetails));
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      await expect(send()).resolves.toEqual({ ok: true, delivered });
-      expect(fakes.send).toHaveBeenCalledExactlyOnceWith(chat, "client", "fixture message");
-      expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client");
-      expect(fakes.send.mock.invocationCallOrder[0]).toBeLessThan(
-        fakes.markRead.mock.invocationCallOrder[0],
+      fakes.markRead.mockImplementation(() => new Promise(() => {}));
+      const result = send();
+      await vi.waitFor(() =>
+        expect(fakes.send).toHaveBeenCalledExactlyOnceWith(chat, "client", "fixture message"),
       );
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(privateDetails);
+      expect(fakes.markRead).not.toHaveBeenCalled();
+      await expect(result).resolves.toEqual({ ok: true, delivered });
     },
   );
-
-  it("still waits for the read marker after an archived send", async () => {
-    fakes.send.mockResolvedValue({ ok: true, delivered: true });
-    await expect(send()).resolves.toEqual({ ok: true, delivered: true });
-    expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client");
-  });
 
   it("preserves explicit delivery refusal and never acknowledges the thread", async () => {
     const result = { ok: false, error: "fixture closed", code: "closed" };
@@ -92,4 +97,17 @@ describe("app chat send result", () => {
     expect(fakes.send).not.toHaveBeenCalled();
     expect(fakes.markRead).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the read acknowledgement on a successful thread fetch", async () => {
+  fakes.messages.mockResolvedValue([
+    { id: 7, sender: "model", text: "fixture reply", media: null, created_at: new Date(1000) },
+  ]);
+  const thread = await appChatThread({ data: { initData: "fixture", chatId: id } });
+  expect(thread).toMatchObject({ ok: true, messages: [{ id: 7, mine: false }] });
+  expect(fakes.markRead).toHaveBeenCalledExactlyOnceWith(id, "client");
+  expect(fakes.messages.mock.invocationCallOrder[0]).toBeLessThan(
+    fakes.markRead.mock.invocationCallOrder[0],
+  );
+  expect(fakes.send).not.toHaveBeenCalled();
 });
