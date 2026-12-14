@@ -13,9 +13,9 @@ import {
 
 describe("channelChatId", () => {
   it("accepts the usual ways to write a channel", () => {
-    expect(channelChatId("@rasputin_club")).toBe("@rasputin_club");
-    expect(channelChatId("t.me/rasputin_club")).toBe("@rasputin_club");
-    expect(channelChatId("https://t.me/rasputin_club/12")).toBe("@rasputin_club");
+    expect(channelChatId("@trumpcurves_club")).toBe("@trumpcurves_club");
+    expect(channelChatId("t.me/trumpcurves_club")).toBe("@trumpcurves_club");
+    expect(channelChatId("https://t.me/trumpcurves_club/12")).toBe("@trumpcurves_club");
     expect(channelChatId("-1001234567890")).toBe("-1001234567890");
   });
 
@@ -29,7 +29,7 @@ describe("channelChatId", () => {
 
 describe("channelUrl", () => {
   it("links only channels that have a username", () => {
-    expect(channelUrl("@rasputin_club")).toBe("https://t.me/rasputin_club");
+    expect(channelUrl("@trumpcurves_club")).toBe("https://t.me/trumpcurves_club");
     expect(channelUrl("-1001234567890")).toBeNull();
   });
 });
@@ -64,7 +64,9 @@ describe("channel post", () => {
   });
 
   it("opens the profile through the bot", () => {
-    expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=c_abc");
+    expect(profileStartLink("trumpcurves_bot", "abc")).toBe(
+      "https://t.me/trumpcurves_bot?start=c_abc",
+    );
   });
 
   it("keeps escaped captions within Telegram's 1024-character limit", () => {

@@ -350,9 +350,9 @@ describe("admin menu", () => {
     expect(buttons(last("editMessageText").payload)).toContain("✏️ Telegram");
     await press("m:se:telegram");
     expect(last("sendMessage").payload.text).toContain("Telegram");
-    await say("@velvet_manager");
-    expect(store.settings.telegram).toBe("@velvet_manager");
-    expect(last("sendMessage").payload.text).toContain("<b>@velvet_manager</b>");
+    await say("@tc_manager");
+    expect(store.settings.telegram).toBe("@tc_manager");
+    expect(last("sendMessage").payload.text).toContain("<b>@tc_manager</b>");
 
     await press("m:se:email");
     await press("m:x");
@@ -376,8 +376,8 @@ describe("admin menu", () => {
     await press("m:st:b");
     expect(buttons(last("editMessageText").payload)).toContain("✏️ Название");
     await press("m:se:brand_name");
-    await say("Golden Dolls International");
-    expect(store.settings.brand_name).toBe("Golden Dolls International");
+    await say("Demo Agency International");
+    expect(store.settings.brand_name).toBe("Demo Agency International");
   });
 
   test("site texts: section → text → edit EN → reset", async () => {

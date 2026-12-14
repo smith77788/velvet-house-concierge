@@ -22,6 +22,61 @@ import {
 
 const settings = (raw: Record<string, string> = {}) => parseAiStaffSettings(raw);
 
+// Routing mechanics are tested with Gemini too; for guests' conversations it
+// is off by default (its free tier trains on prompts), see ai-privacy.ts.
+const ALL = "gemini,groq,openrouter,claude";
+
+describe("guest conversations and AI training", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetProviderState();
+  });
+
+  it("never sends a conversation to Gemini's free tier, but may write a post with it", async () => {
+    const hosts: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        hosts.push(new URL(url).host);
+        return Response.json({ choices: [{ message: { content: '{"a":1}' } }] });
+      }),
+    );
+    const deps = { settings: settings(), usedToday: async () => 0, env: { GEMINI_API_KEY: "g" } };
+    const guest = await aiStaffAsk({ task: "reception", system: "s", user: "u", json: true }, deps);
+    expect(guest).toMatchObject({ ok: false, reason: "no_provider" });
+    expect(hosts).toEqual([]);
+    const post = await aiStaffAsk(
+      { task: "post", system: "s", user: "u", json: true, personalData: false },
+      deps,
+    );
+    expect(post).toMatchObject({ ok: true, provider: "gemini" });
+  });
+
+  it("uses Groq for a conversation and OpenRouter only with paid models and zero retention", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return Response.json({ choices: [{ message: { content: '{"a":1}' } }] });
+      }),
+    );
+    const a = await aiStaffAsk(
+      { task: "reception", system: "s", user: "u", json: true },
+      {
+        settings: { ...settings(), provider: "openrouter" },
+        usedToday: async () => 0,
+        env: { AI_API_KEY: "k", AI_MODELS: "x/y:free" },
+      },
+    );
+    expect(a).toMatchObject({ ok: true, provider: "openrouter" });
+    expect(bodies[0]).toMatchObject({
+      provider: { data_collection: "deny", zdr: true },
+    });
+    expect(String(bodies[0].model)).not.toMatch(/:free$/);
+  });
+});
+
 describe("AI employee settings", () => {
   it("has safe defaults", () => {
     const s = settings();
@@ -138,7 +193,7 @@ describe("provider routing", () => {
     const deps = {
       settings: settings(),
       usedToday: async () => 0,
-      env: { GEMINI_API_KEY: "g", GROQ_API_KEY: "q" },
+      env: { GEMINI_API_KEY: "g", GROQ_API_KEY: "q", AI_PRIVATE_PROVIDERS: ALL },
     };
     const a = await aiStaffAsk(
       { task: "t", system: "s", user: "+7 999 123-45-67", json: true },
@@ -169,7 +224,7 @@ describe("provider routing", () => {
       {
         settings: settings({ ai_staff_gemini_models: "old,new" }),
         usedToday: async () => 0,
-        env: { GEMINI_API_KEY: "g" },
+        env: { GEMINI_API_KEY: "g", AI_PRIVATE_PROVIDERS: ALL },
       },
     );
     expect(models).toEqual(["old", "new"]);
@@ -183,7 +238,7 @@ describe("retired model names", () => {
   const deps = (raw: Record<string, string> = {}) => ({
     settings: settings(raw),
     usedToday: async () => 0,
-    env: { GEMINI_API_KEY: "g" },
+    env: { GEMINI_API_KEY: "g", AI_PRIVATE_PROVIDERS: ALL },
   });
 
   it("ranks the provider's own list: stable newest full Flash first", () => {
@@ -462,7 +517,7 @@ describe("slow models and optional parameters", () => {
   const deps = {
     settings: settings({ ai_staff_gemini_models: "slow,fast" }),
     usedToday: async () => 0,
-    env: { GEMINI_API_KEY: "g" },
+    env: { GEMINI_API_KEY: "g", AI_PRIVATE_PROVIDERS: ALL },
   };
 
   it("moves to the next model after a timeout and skips the slow one for a while", async () => {

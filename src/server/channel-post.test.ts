@@ -32,7 +32,7 @@ vi.mock("./db", () => ({
   },
   releaseChannelPost: async () => {},
 }));
-vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "rasputin_bot" }) }));
+vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "trumpcurves_bot" }) }));
 
 const { announceProfile, retractAnnouncement, retractOrAlert, channelPostUrl } =
   await import("./channel");
@@ -43,7 +43,7 @@ beforeEach(() => {
   process.env.BOT_TOKEN = "1:x";
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockClear();
-  store.settings = { info_channel: "@rasputin_club" };
+  store.settings = { info_channel: "@trumpcurves_club" };
   store.profile = {
     id: "p1",
     name: "Алиса",
@@ -65,9 +65,9 @@ describe("announceProfile", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(/\/sendPhoto$/);
     const form = init.body as FormData;
-    expect(form.get("chat_id")).toBe("@rasputin_club");
+    expect(form.get("chat_id")).toBe("@trumpcurves_club");
     expect(JSON.parse(String(form.get("reply_markup"))).inline_keyboard[0][0].url).toBe(
-      "https://t.me/rasputin_bot?start=c_p1",
+      "https://t.me/trumpcurves_bot?start=c_p1",
     );
     expect(store.posted).toEqual([["p1", 42]]);
   });
@@ -112,7 +112,7 @@ describe("closed catalogue", () => {
     expect(await retractAnnouncement("p1")).toBe(true);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(/\/deleteMessage$/);
-    expect(JSON.parse(String(init.body))).toEqual({ chat_id: "@rasputin_club", message_id: 7 });
+    expect(JSON.parse(String(init.body))).toEqual({ chat_id: "@trumpcurves_club", message_id: 7 });
     expect(store.posted).toEqual([["p1", null]]);
   });
 
@@ -167,7 +167,7 @@ describe("retractOrAlert (profile deletion)", () => {
     expect(url).toMatch(/\/sendMessage$/);
     const body = JSON.parse(String(init.body));
     expect(body.chat_id).toBe(555);
-    expect(body.text).toContain("https://t.me/rasputin_club/7");
+    expect(body.text).toContain("https://t.me/trumpcurves_club/7");
     expect(body.text).toContain("Алиса");
     delete process.env.ADMIN_IDS;
   });

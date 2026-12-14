@@ -1,4 +1,11 @@
 import { firstJsonObject, freeLlmConfig } from "../llm";
+import {
+  mayReceivePersonalData,
+  privateModels,
+  privateRouting,
+  vendorOf,
+  type AiVendor,
+} from "../ai-privacy";
 import { recordAiAction } from "./journal";
 import { redactStrict } from "./privacy";
 import { readAiStaffSettings, type AiStaffSettings, type ProviderChoice } from "./settings";
@@ -30,6 +37,8 @@ export type ProviderDef = {
   base: string;
   key: string;
   models: string[];
+  /** Extra request fields (OpenRouter's no-training, zero-retention routing). */
+  routing?: Record<string, unknown>;
 };
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -91,6 +100,31 @@ export function providerDefs(s: AiStaffSettings, env: Env = process.env): Provid
 }
 
 export const providerReady = (p: ProviderDef) => !!p.key && p.models.length > 0;
+
+/** The service behind a provider row, for the personal-data policy (ai-privacy.ts). */
+export function providerVendor(p: ProviderDef): AiVendor {
+  if (p.id === "openrouter") return vendorOf(p.base);
+  return p.id;
+}
+
+/**
+ * Providers that may see a guest's conversation: only services that do not
+ * train on or keep it; OpenRouter only with paid models and its
+ * zero-retention routing. Gemini's free tier drops out here.
+ */
+export function personalDataProviders(defs: ProviderDef[], env: Env = process.env): ProviderDef[] {
+  return defs
+    .filter((d) => mayReceivePersonalData(providerVendor(d), env))
+    .map((d) => {
+      const vendor = providerVendor(d);
+      if (vendor !== "openrouter") return d;
+      return {
+        ...d,
+        models: privateModels(vendor, d.models, env),
+        routing: privateRouting(vendor),
+      };
+    });
+}
 
 /** Who is asked, in order: the owner's choice first, then the other free ones. */
 export function providerOrder(choice: ProviderChoice, defs: ProviderDef[]): ProviderDef[] {
@@ -189,7 +223,9 @@ async function callOpenAiCompatible(
   model: string,
   input: CallInput,
 ): Promise<CallOk | CallFail> {
+  // Privacy routing is not a speed-up: never dropped on a retry.
   const base = {
+    ...(p.routing ?? {}),
     model,
     temperature: 0.7,
     messages: [
@@ -426,6 +462,12 @@ export type AiRequest = {
   json?: boolean;
   /** Not waited on by a guest: may wait for a free slot (up to 60 s). */
   background?: boolean;
+  /**
+   * The text carries someone's messages (a guest's conversation). Default true:
+   * only services that do not train on or keep it are asked. Set false only
+   * for text written by the agency itself (a channel post).
+   */
+  personalData?: boolean;
 };
 
 export type AiAnswer =
@@ -463,7 +505,11 @@ export async function aiStaffAsk(req: AiRequest, deps: Deps = {}): Promise<AiAns
     if (used >= s.dailyCalls)
       return { ok: false, reason: "limit", detail: `${used}/${s.dailyCalls}` };
   }
-  const order = providerOrder(s.provider, providerDefs(s, deps.env));
+  const defs = providerDefs(s, deps.env);
+  const order = providerOrder(
+    s.provider,
+    req.personalData === false ? defs : personalDataProviders(defs, deps.env),
+  );
   if (!order.length) return { ok: false, reason: "no_provider" };
 
   const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));

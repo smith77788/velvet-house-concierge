@@ -24,8 +24,8 @@ describe("guest statuses", () => {
     for (const c of codes) expect(REF_RE.test(`ref_${c}`)).toBe(true);
     expect(REF_RE.test("ref_ABCDEFGH")).toBe(false);
     expect(REF_RE.test("ref_abc")).toBe(false);
-    expect(refLink("rasputin_bot", "abcdefgh")).toBe(
-      "https://t.me/rasputin_bot?start=ref_abcdefgh",
+    expect(refLink("trumpcurves_bot", "abcdefgh")).toBe(
+      "https://t.me/trumpcurves_bot?start=ref_abcdefgh",
     );
   });
 

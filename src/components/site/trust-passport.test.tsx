@@ -19,7 +19,8 @@ describe("TrustPassport", () => {
         <TrustPassport profile={profile} locale="en" />
       </QueryClientProvider>,
     );
-    expect(html).toContain("Trust passport");
+    expect(html).toContain("Profile checks");
+    expect(html).not.toContain("Trust passport");
     expect(html).toContain("Reviewed");
     expect(html).toContain("Valid until");
     expect(html).not.toContain("reviewed_by");

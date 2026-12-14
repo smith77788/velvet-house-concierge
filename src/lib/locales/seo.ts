@@ -133,8 +133,8 @@ export const CRUMB = {
 
 /** Tab titles of private, noindex pages (shown in the browser and in shared-link cards). */
 export const PRIVATE_TITLE = {
-  requestRoom: { ru: "Комната запроса", en: "Private request room", ar: "غرفة الطلب الخاصة" },
-  quoteLock: { ru: "Фиксация цены", en: "Quote Lock", ar: "تثبيت السعر" },
+  requestRoom: { ru: "Ваша заявка", en: "Your request", ar: "طلبك" },
+  quoteLock: { ru: "Условия и оплата", en: "Terms and payment", ar: "الشروط والدفع" },
   drop: { ru: "Частная подборка", en: "Private selection", ar: "مجموعة خاصة" },
   studio: { ru: "Кабинет модели", en: "Model cabinet", ar: "لوحة العارضة" },
 } satisfies Record<string, Localized>;

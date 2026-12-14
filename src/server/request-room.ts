@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sealedContact } from "./lead-contact-seal";
 import type { Sql, TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { changeLeadStatus } from "./inquiry";
@@ -1050,7 +1051,7 @@ export async function createRequestRoom(
         duration: persistedSnapshot.duration,
         language: persistedSnapshot.language,
         method: "telegram",
-        contact: `Telegram ID ${actorId}`,
+        ...sealedContact("telegram", `Telegram ID ${actorId}`),
         notes: persistedSnapshot.notes,
         locale: persistedSnapshot.locale,
         tg_user_id: actorId,
