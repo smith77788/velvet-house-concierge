@@ -6,6 +6,8 @@ import type { Availability } from "@/lib/cities";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 import { normalizeConciergeBrief } from "@/lib/concierge-brief";
 import { FRESH_DAYS } from "@/lib/freshness";
+import { dataKeyReady, openRow } from "./data-crypto";
+import { sealedContact } from "./lead-contact-seal";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -180,6 +182,9 @@ function poolOptions(
     onnotice: (n) => {
       if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
     },
+    // Personal data sealed with DATA_KEY (a lead's contact) is opened here, on
+    // the way out of the driver, so every reader sees the plain value.
+    transform: { row: { from: openRow } },
   };
 }
 
@@ -470,6 +475,10 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE photos ADD COLUMN IF NOT EXISTS link_copy_failed_at TIMESTAMPTZ`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS idempotency_key TEXT`;
+      // Keyed hash of the normalised contact (lead-contact-seal.ts): lookups by
+      // phone/@username/e-mail once the contact itself is sealed.
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS contact_key TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_leads_contact_key ON leads(contact_key) WHERE contact_key IS NOT NULL`;
       await s`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_idempotency_key
         ON leads(idempotency_key) WHERE idempotency_key IS NOT NULL
@@ -545,8 +554,43 @@ export function ensureSchema(): Promise<void> {
       _schemaReady = null;
       throw e;
     });
+    // Contacts written before DATA_KEY was set are sealed in the background:
+    // boot and the first request do not wait for it.
+    void _schemaReady
+      .then(() => sealLeadContacts())
+      .catch((e) => console.warn("[db] sealing lead contacts:", e instanceof Error ? e.message : e));
   }
   return _schemaReady;
+}
+
+/**
+ * Seal lead contacts still stored in the clear and fill their blind index.
+ * Idempotent and race-safe: a row is updated only while it still holds the
+ * plain value that was read. Does nothing without DATA_KEY. Returns how many
+ * rows were sealed.
+ */
+export async function sealLeadContacts(batch = 500, maxRows = 200_000): Promise<number> {
+  if (!DATABASE_URL || !dataKeyReady()) return 0;
+  const s = sql();
+  let done = 0;
+  while (done < maxRows) {
+    const rows = await s<{ id: string; method: string; contact: string }[]>`
+      SELECT id, method, contact FROM leads
+      WHERE contact <> '' AND left(contact, 5) <> 'enc1:'
+      ORDER BY created_at LIMIT ${batch}`;
+    if (!rows.length) break;
+    for (const r of rows) {
+      const sealed = sealedContact(r.method, r.contact);
+      if (sealed.contact === r.contact) return done; // key vanished mid-run
+      await s`
+        UPDATE leads SET contact = ${sealed.contact}, contact_key = ${sealed.contact_key}
+        WHERE id = ${r.id} AND contact = ${r.contact}`;
+      done++;
+    }
+    if (rows.length < batch) break;
+  }
+  if (done) console.log(`[db] sealed ${done} lead contact(s) with DATA_KEY`);
+  return done;
 }
 
 // ---------- Profiles ----------
@@ -1377,7 +1421,7 @@ export async function insertLead(l: NewLead): Promise<string> {
       duration: l.duration ?? null,
       language: l.language ?? null,
       method: l.method,
-      contact: l.contact,
+      ...sealedContact(l.method, l.contact),
       notes: l.notes ?? null,
       intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
       idempotency_key: l.idempotency_key?.trim() || null,
@@ -1412,7 +1456,7 @@ export async function insertLeadIdempotent(l: NewLead): Promise<InsertLeadResult
       duration: l.duration ?? null,
       language: l.language ?? null,
       method: l.method,
-      contact: l.contact,
+      ...sealedContact(l.method, l.contact),
       notes: l.notes ?? null,
       intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
       idempotency_key: key,
@@ -1442,8 +1486,8 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
   // Telegram id can make this retry-safe identity comparison.
   const telegramId = l.tg_user_id ?? null;
   if (telegramId === null) return null;
-  const [row] = await s<{ id: string }[]>`
-    SELECT id FROM leads
+  const rows = await s<{ id: string; contact: string }[]>`
+    SELECT id, contact FROM leads
     WHERE created_at > now() - interval '10 minutes'
       AND profile_id IS NOT DISTINCT FROM ${l.profile_id ?? null}
       AND lower(trim(name)) = lower(trim(${l.name}))
@@ -1452,13 +1496,15 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
       AND COALESCE(duration, '') = COALESCE(${l.duration ?? null}, '')
       AND COALESCE(language, '') = COALESCE(${l.language ?? null}, '')
       AND method = ${l.method}
-      AND lower(trim(contact)) = lower(trim(${l.contact}))
       AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
       AND COALESCE(intent_brief, '{}'::jsonb) = COALESCE(${l.intent_brief ? s.json(l.intent_brief as never) : null}, '{}'::jsonb)
       AND tg_user_id = ${telegramId}
     ORDER BY created_at DESC
-    LIMIT 1`;
-  return row?.id ?? null;
+    LIMIT 20`;
+  // The contact may be sealed (random IV per write), so it is compared here,
+  // after the driver opened it, not in SQL.
+  const same = (c: string) => c.trim().toLowerCase() === l.contact.trim().toLowerCase();
+  return rows.find((r) => same(r.contact))?.id ?? null;
 }
 
 /** The client card a request belongs to (null until the CRM linked it). */
