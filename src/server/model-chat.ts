@@ -671,12 +671,14 @@ export async function appChatList(userId: number, limit = 50): Promise<AppChatRo
   });
 }
 
-/** Mark everything up to the newest message as seen by this side. */
-export async function markChatRead(chatId: string, side: "client" | "model"): Promise<void> {
+/** Mark through the last fetched message, never a later database snapshot. */
+export async function markChatRead(
+  chatId: string,
+  side: "client" | "model",
+  last: number,
+): Promise<void> {
+  if (!Number.isSafeInteger(last) || last <= 0) return;
   await ensureModelChatSchema();
-  const [m] = await sql()<{ id: string }[]>`
-    SELECT COALESCE(MAX(id), 0) AS id FROM model_chat_messages WHERE chat_id = ${chatId}`;
-  const last = Number(m?.id ?? 0);
   if (side === "client")
     await sql()`UPDATE model_chats SET client_read_id = GREATEST(client_read_id, ${last}) WHERE id = ${chatId}`;
   else

@@ -374,7 +374,9 @@ export const appChatThread = createServerFn({ method: "POST" })
     const msgs = data.after
       ? await chatMessagesAfter(chat.id, data.after)
       : await chatMessages(chat.id, 200);
-    await markChatRead(chat.id, role);
+    // A later insert must not acknowledge messages outside this returned page.
+    const last = msgs.at(-1);
+    if (last) await markChatRead(chat.id, role, last.id);
     return {
       ok: true,
       chat: {
