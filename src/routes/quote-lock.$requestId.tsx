@@ -11,9 +11,9 @@ import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 // A guest's own price hold: private, never for search engines.
 const UNAVAILABLE: Record<LocaleCode, string> = {
-  ru: "Quote Lock недоступен. Откройте ссылку из Telegram заново или обновите комнату.",
-  en: "Quote Lock is unavailable. Open the link from Telegram again or refresh the request room.",
-  ar: "خدمة Quote Lock غير متاحة. افتح الرابط من Telegram مجددًا أو حدّث غرفة الطلب.",
+  ru: "Условия оплаты сейчас недоступны. Откройте ссылку из Telegram заново или обновите страницу.",
+  en: "Payment terms are unavailable. Open the link from Telegram again or refresh the page.",
+  ar: "شروط الدفع غير متاحة حالياً. افتح الرابط من Telegram مجددًا أو حدّث الصفحة.",
 };
 
 export const Route = createFileRoute("/quote-lock/$requestId")({
@@ -59,7 +59,7 @@ function QuoteLockRoute() {
   return (
     <RouteShell>
       <header>
-        <p className="meta text-brand">Quote Lock</p>
+        <p className="meta text-brand">{PRIVATE_TITLE.quoteLock[locale]}</p>
         <h1 className="mt-3 display-md text-ink">{room.snapshot.profileName}</h1>
         <p className="mt-2 text-sm text-ink-muted">
           {room.snapshot.city}

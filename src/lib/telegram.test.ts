@@ -96,11 +96,11 @@ describe("Telegram WebApp payloads", () => {
       },
     });
 
-    openExternal("https://t.me/velvet_house_bot");
-    openExternal("https://velvet-house.example/terms");
+    openExternal("https://t.me/trumpcurves_bot");
+    openExternal("https://trump-curves.example/terms");
 
-    expect(openTelegramLink).toHaveBeenCalledWith("https://t.me/velvet_house_bot");
-    expect(openLink).toHaveBeenCalledWith("https://velvet-house.example/terms");
+    expect(openTelegramLink).toHaveBeenCalledWith("https://t.me/trumpcurves_bot");
+    expect(openLink).toHaveBeenCalledWith("https://trump-curves.example/terms");
     expect(openWindow).not.toHaveBeenCalled();
   });
 

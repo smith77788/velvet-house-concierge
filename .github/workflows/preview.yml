@@ -37,6 +37,9 @@ jobs:
             exit 1
           fi
       - run: bun run build
+        env:
+          # Same bounded heap as ci.yml: the SSR bundle exceeds Node's default 2 GiB.
+          NODE_OPTIONS: --max-old-space-size=3072
       - name: Start server
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &

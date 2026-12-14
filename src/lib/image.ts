@@ -7,9 +7,11 @@
  * steps matter: a catalogue card on a 3x iPhone needs ~600 px, and without a
  * 720 step it downloaded the 960 copy (about twice the bytes on mobile data).
  * No larger step: a full-screen photo on a phone would jump to it and load
- * far slower on mobile data for little visible gain.
+ * far slower on mobile data for little visible gain. The 360 step is for the
+ * small pictures: list-view cards (112–160 px) and round "recently viewed"
+ * chips, which otherwise pulled the 480 copy, about twice the bytes.
  */
-export const IMAGE_WIDTHS = [480, 720, 960, 1440] as const;
+export const IMAGE_WIDTHS = [360, 480, 720, 960, 1440] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
 const isLocal = (url: string) => {

@@ -35,8 +35,21 @@ describe("mirror token validation", () => {
     expect(await validateBotToken("777654:AAbbccddeeffgghhiijjkkllmmnnooppqq")).toBeNull();
   });
 
+  it("addMirror refuses anyone who is not an owner, before any check", async () => {
+    process.env.ADMIN_IDS = "5";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    for (const by of [9, null]) {
+      expect(await addMirror("777654:AAbbccddeeffgghhiijjkkllmmnnooppqq", by)).toEqual({
+        ok: false,
+        reason: "forbidden",
+      });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("addMirror reports no_db without a database", async () => {
-    expect(await addMirror("777654:AAbbccddeeffgghhiijjkkllmmnnooppqq", 1)).toEqual({
+    process.env.ADMIN_IDS = "5";
+    expect(await addMirror("777654:AAbbccddeeffgghhiijjkkllmmnnooppqq", 5)).toEqual({
       ok: false,
       reason: "no_db",
     });

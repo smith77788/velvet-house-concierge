@@ -1,11 +1,18 @@
 import crypto from "node:crypto";
 import type { TgProfile } from "./crm";
+import { sessionSigningSecret, sessionVerifySecrets } from "./secrets";
 
 // Website sign-in for clients through the Telegram Login Widget, kept as a
 // signed cookie. Inside the Mini App the signed initData is used instead.
 // Docs: https://core.telegram.org/widgets/login#checking-authorization
 
-export const SESSION_COOKIE = "vh_client";
+export const SESSION_COOKIE = "tc_client";
+/**
+ * The cookie name used before the rename. A browser that still carries it is
+ * moved to SESSION_COOKIE on its next request (src/server/session-cookie-migration.ts),
+ * so nobody is signed out by the rename.
+ */
+export const LEGACY_SESSION_COOKIE = "vh_client";
 export const SESSION_DAYS = 30;
 /** Reject oversized cookie values before base64 decoding or HMAC work. */
 export const MAX_SESSION_COOKIE_LENGTH = 4_096;
@@ -84,13 +91,15 @@ export function isSessionRevoked(id: number, issuedAtMs: number): boolean {
 }
 
 function sessionKey(token: string): Buffer {
+  // The label is part of the signing key: changing it would sign everyone out.
   return crypto.createHmac("sha256", "vh-client-session").update(token).digest();
 }
 
 /** "<base64url json>.<base64url hmac>" valid for SESSION_DAYS. */
+/** Signed with SESSION_SECRET (BOT_TOKEN until it is set; see ./secrets). */
 export function signSession(
   u: TgProfile,
-  token = process.env.BOT_TOKEN?.trim(),
+  token = sessionSigningSecret(),
   now = Date.now(),
 ): string | null {
   if (!token || !Number.isSafeInteger(u?.id) || u.id <= 0) return null;
@@ -110,19 +119,28 @@ export function signSession(
   return `${body}.${mac}`;
 }
 
+/**
+ * Accepts a cookie signed with any of the given secrets: by default
+ * SESSION_SECRET and BOT_TOKEN, so cookies issued before SESSION_SECRET was set
+ * keep working until they expire.
+ */
 export function readSession(
   raw: string | undefined,
-  token = process.env.BOT_TOKEN?.trim(),
+  token: string | string[] | undefined = sessionVerifySecrets(),
   now = Date.now(),
 ): TgProfile | null {
-  if (!raw || raw.length > MAX_SESSION_COOKIE_LENGTH || !token) return null;
+  const secrets = (Array.isArray(token) ? token : [token]).filter((t): t is string => !!t);
+  if (!raw || raw.length > MAX_SESSION_COOKIE_LENGTH || !secrets.length) return null;
   const parts = raw.split(".");
   if (parts.length !== 2) return null;
   const [body, mac] = parts;
   if (!/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]+$/.test(mac)) return null;
-  const expected = crypto.createHmac("sha256", sessionKey(token)).update(body).digest();
   const given = Buffer.from(mac, "base64url");
-  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  const signed = secrets.some((secret) => {
+    const expected = crypto.createHmac("sha256", sessionKey(secret)).update(body).digest();
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  });
+  if (!signed) return null;
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (

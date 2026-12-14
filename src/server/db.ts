@@ -116,8 +116,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 // separate copies of this module, and two pools would double the connections
 // and leave one open on shutdown.
 const pool = globalThis as typeof globalThis & {
-  __velvetHouseSql?: ReturnType<typeof postgres> | null;
-  __velvetHouseLockSql?: ReturnType<typeof postgres> | null;
+  __trumpCurvesSql?: ReturnType<typeof postgres> | null;
+  __trumpCurvesLockSql?: ReturnType<typeof postgres> | null;
 };
 let _schemaReady: Promise<void> | null = null;
 
@@ -190,9 +190,9 @@ function poolOptions(
 
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseSql)
-    pool.__velvetHouseSql = postgres(DATABASE_URL, poolOptions(5, 60_000));
-  return pool.__velvetHouseSql;
+  if (!pool.__trumpCurvesSql)
+    pool.__trumpCurvesSql = postgres(DATABASE_URL, poolOptions(5, 60_000));
+  return pool.__trumpCurvesSql;
 }
 
 /**
@@ -203,20 +203,168 @@ export function sql() {
  */
 export function lockSql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseLockSql) {
-    pool.__velvetHouseLockSql = postgres(DATABASE_URL, poolOptions(12));
+  if (!pool.__trumpCurvesLockSql) {
+    pool.__trumpCurvesLockSql = postgres(DATABASE_URL, poolOptions(12));
   }
-  return pool.__velvetHouseLockSql;
+  return pool.__trumpCurvesLockSql;
 }
 
 /** Close the connection pool (on shutdown), letting running queries finish. */
 export async function closeDb(): Promise<void> {
-  const s = pool.__velvetHouseSql;
-  const locks = pool.__velvetHouseLockSql;
-  pool.__velvetHouseSql = null;
-  pool.__velvetHouseLockSql = null;
+  const s = pool.__trumpCurvesSql;
+  const locks = pool.__trumpCurvesLockSql;
+  pool.__trumpCurvesSql = null;
+  pool.__trumpCurvesLockSql = null;
   _schemaReady = null;
   await Promise.all([s?.end({ timeout: 5 }), locks?.end({ timeout: 5 })]);
+}
+
+/**
+ * The 18+ and consent gate, enforced by the database itself.
+ *
+ * A profile may be in status 'published' only while a manager's record says
+ * the person's age was checked by a document AND the person consented to be
+ * published, neither revoked nor expired (src/server/compliance.ts). Every
+ * public surface (website, bot, channel, sitemap, collections) reads only
+ * 'published' rows, so holding the status here hides the profile everywhere
+ * at once without each query having to repeat the rule.
+ *
+ * - Publishing (insert or status change) without valid records stores the
+ *   profile as a draft with compliance_hold_at set: «waiting for 18+/consent».
+ * - Clearing or revoking a record moves a published profile to that hold at
+ *   once (trigger on profile_compliance).
+ * - When both records become valid, a held profile returns to the catalogue by
+ *   itself. A manager who explicitly sets a held profile to draft releases the
+ *   hold, so it then stays a draft.
+ * - Records also expire with time; sweepComplianceHolds() (run on boot and by
+ *   the leader on a timer) catches those, and the main catalogue queries also
+ *   check vhc_profile_compliant() directly so an expiry hides a profile even
+ *   between sweeps.
+ */
+async function ensurePublicationGate(s: ReturnType<typeof sql>): Promise<void> {
+  await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS compliance_hold_at TIMESTAMPTZ`;
+  // Same definition as src/server/compliance.ts (which adds the same columns
+  // idempotently): the gate needs the table before any catalogue query runs.
+  await s`
+    CREATE TABLE IF NOT EXISTS profile_compliance (
+      profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+      age_checked_at TIMESTAMPTZ,
+      age_checked_by TEXT,
+      age_doc TEXT,
+      age_expires_at TIMESTAMPTZ,
+      age_revoked_at TIMESTAMPTZ,
+      consent_at TIMESTAMPTZ,
+      consent_by TEXT,
+      consent_expires_at TIMESTAMPTZ,
+      consent_revoked_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+  await s`ALTER TABLE profile_compliance ADD COLUMN IF NOT EXISTS age_expires_at TIMESTAMPTZ`;
+  await s`ALTER TABLE profile_compliance ADD COLUMN IF NOT EXISTS age_revoked_at TIMESTAMPTZ`;
+  await s`ALTER TABLE profile_compliance ADD COLUMN IF NOT EXISTS consent_expires_at TIMESTAMPTZ`;
+  await s`ALTER TABLE profile_compliance ADD COLUMN IF NOT EXISTS consent_revoked_at TIMESTAMPTZ`;
+  // Function and trigger DDL from several processes booting at once can clash
+  // ("tuple concurrently updated"): one at a time under a transaction lock.
+  await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('vhc_publication_gate', 0))`;
+    await tx.unsafe(`
+      CREATE OR REPLACE FUNCTION vhc_profile_compliant(pid UUID) RETURNS BOOLEAN
+      LANGUAGE sql STABLE AS $fn$
+        SELECT EXISTS (
+          SELECT 1 FROM profile_compliance c
+          WHERE c.profile_id = pid
+            AND c.age_checked_at IS NOT NULL AND c.age_revoked_at IS NULL
+            AND (c.age_expires_at IS NULL OR c.age_expires_at > now())
+            AND c.consent_at IS NOT NULL AND c.consent_revoked_at IS NULL
+            AND (c.consent_expires_at IS NULL OR c.consent_expires_at > now())
+        )
+      $fn$`);
+    await tx.unsafe(`
+      CREATE OR REPLACE FUNCTION vhc_profiles_publication_gate() RETURNS trigger
+      LANGUAGE plpgsql AS $fn$
+      BEGIN
+        IF NEW.status = 'published' THEN
+          IF vhc_profile_compliant(NEW.id) THEN
+            NEW.compliance_hold_at := NULL;
+          ELSE
+            NEW.status := 'draft';
+            NEW.compliance_hold_at := COALESCE(NEW.compliance_hold_at, now());
+          END IF;
+        ELSIF TG_OP = 'UPDATE' AND OLD.compliance_hold_at IS NOT NULL
+          AND NEW.compliance_hold_at IS NOT DISTINCT FROM OLD.compliance_hold_at THEN
+          -- An explicit status write on a held profile (a manager keeps it as
+          -- a draft): release the hold so it does not return by itself.
+          NEW.compliance_hold_at := NULL;
+        END IF;
+        RETURN NEW;
+      END
+      $fn$`);
+    await tx.unsafe(`DROP TRIGGER IF EXISTS vhc_profiles_publication_gate ON profiles`);
+    await tx.unsafe(`
+      CREATE TRIGGER vhc_profiles_publication_gate
+      BEFORE INSERT OR UPDATE OF status ON profiles
+      FOR EACH ROW EXECUTE FUNCTION vhc_profiles_publication_gate()`);
+    await tx.unsafe(`
+      CREATE OR REPLACE FUNCTION vhc_compliance_changed() RETURNS trigger
+      LANGUAGE plpgsql AS $fn$
+      DECLARE pid UUID;
+      BEGIN
+        IF TG_OP = 'DELETE' THEN pid := OLD.profile_id; ELSE pid := NEW.profile_id; END IF;
+        IF vhc_profile_compliant(pid) THEN
+          UPDATE profiles SET status = 'published'
+           WHERE id = pid AND status = 'draft' AND compliance_hold_at IS NOT NULL;
+        ELSE
+          UPDATE profiles SET status = 'draft', compliance_hold_at = now()
+           WHERE id = pid AND status = 'published';
+        END IF;
+        RETURN NULL;
+      END
+      $fn$`);
+    await tx.unsafe(`DROP TRIGGER IF EXISTS vhc_compliance_changed ON profile_compliance`);
+    await tx.unsafe(`
+      CREATE TRIGGER vhc_compliance_changed
+      AFTER INSERT OR UPDATE OR DELETE ON profile_compliance
+      FOR EACH ROW EXECUTE FUNCTION vhc_compliance_changed()`);
+  });
+  await sweepComplianceHoldsWith(s);
+}
+
+async function sweepComplianceHoldsWith(
+  s: ReturnType<typeof sql>,
+): Promise<{ held: number; restored: number }> {
+  const held = await s<{ id: string }[]>`
+    UPDATE profiles SET status = 'draft', compliance_hold_at = now()
+     WHERE status = 'published' AND NOT vhc_profile_compliant(id)
+    RETURNING id`;
+  const restored = await s<{ id: string }[]>`
+    UPDATE profiles SET status = 'published'
+     WHERE status = 'draft' AND compliance_hold_at IS NOT NULL AND vhc_profile_compliant(id)
+    RETURNING id`;
+  if (held.length || restored.length) {
+    console.log(
+      `[compliance] gate: ${held.length} profile(s) hidden (no valid 18+/consent), ` +
+        `${restored.length} returned`,
+    );
+  }
+  return { held: held.length, restored: restored.length };
+}
+
+/** Re-apply the 18+/consent gate (expired records). Leader timer and boot. */
+export async function sweepComplianceHolds(): Promise<{ held: number; restored: number }> {
+  if (!DATABASE_URL) return { held: 0, restored: 0 };
+  await ensureSchema();
+  return sweepComplianceHoldsWith(sql());
+}
+
+/** Held profiles (hidden for missing 18+/consent) that still have a channel post. */
+export async function heldProfilesWithChannelPost(): Promise<string[]> {
+  await ensureSchema();
+  const rows = await sql()<{ id: string }[]>`
+    SELECT id FROM profiles
+     WHERE status <> 'published' AND compliance_hold_at IS NOT NULL
+       AND channel_message_id IS NOT NULL`;
+  return rows.map((r) => r.id);
 }
 
 /** Create tables if missing. Safe to call repeatedly; runs once per process. */
@@ -376,6 +524,7 @@ export function ensureSchema(): Promise<void> {
           AND NOT EXISTS (SELECT 1 FROM profile_locations pl WHERE pl.profile_id = profiles.id)
         ON CONFLICT (profile_id, city_slug) DO NOTHING
       `;
+      await ensurePublicationGate(s);
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
@@ -460,7 +609,7 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
     ? await s<DBProfile[]>`
         SELECT *, NULL::jsonb AS source_payload
         FROM profiles
-        WHERE status = 'published' AND NOT private
+        WHERE status = 'published' AND NOT private AND vhc_profile_compliant(id)
           AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
           AND updated_at <= now()
         ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
@@ -476,7 +625,7 @@ export async function listPrivateProfiles(): Promise<DBProfile[]> {
   await ensureSchema();
   const rows = await s<DBProfile[]>`
     SELECT * FROM profiles
-    WHERE status = 'published' AND private
+    WHERE status = 'published' AND private AND vhc_profile_compliant(id)
       AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
     ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
@@ -912,7 +1061,7 @@ export async function claimChannelPost(id: string): Promise<number | null> {
   await ensureSchema();
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${-now}
-    WHERE id = ${id} AND status = 'published' AND NOT private
+    WHERE id = ${id} AND status = 'published' AND NOT private AND vhc_profile_compliant(id)
       AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
       AND (channel_message_id IS NULL
@@ -935,7 +1084,7 @@ export async function confirmChannelPost(
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${messageId}
     WHERE id = ${id} AND channel_message_id = ${claim} AND status = 'published' AND NOT private
-      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND vhc_profile_compliant(id) AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
     RETURNING id`;
   if (row) return true;
@@ -1100,19 +1249,19 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
 // this module, and an edit in the bot must reach the site at once.
 const SETTINGS_TTL_MS = 30_000;
 type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
-const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
+const cacheHolder = globalThis as typeof globalThis & { __trumpCurvesSettings?: SettingsCache };
 
 /** Forget the settings copy here and in the other server processes. */
 function dropSettingsCache(): void {
-  cacheHolder.__velvetHouseSettings = null;
+  cacheHolder.__trumpCurvesSettings = null;
   broadcast("settings-changed");
 }
 onBroadcast("settings-changed", () => {
-  cacheHolder.__velvetHouseSettings = null;
+  cacheHolder.__trumpCurvesSettings = null;
 });
 
 export async function getSettings(): Promise<Record<string, string>> {
-  const cached = cacheHolder.__velvetHouseSettings;
+  const cached = cacheHolder.__trumpCurvesSettings;
   if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
     return { ...(await cached.value) };
   }
@@ -1123,9 +1272,9 @@ export async function getSettings(): Promise<Record<string, string>> {
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
   })();
   const entry = { at: Date.now(), value };
-  cacheHolder.__velvetHouseSettings = entry;
+  cacheHolder.__trumpCurvesSettings = entry;
   value.catch(() => {
-    if (cacheHolder.__velvetHouseSettings === entry) cacheHolder.__velvetHouseSettings = null;
+    if (cacheHolder.__trumpCurvesSettings === entry) cacheHolder.__trumpCurvesSettings = null;
   });
   return { ...(await value) };
 }

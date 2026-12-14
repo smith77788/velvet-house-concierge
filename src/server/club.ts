@@ -406,22 +406,53 @@ async function setOwnerForeverPrices(): Promise<void> {
 
 export type ClubPrices = Record<"all" | "city", Record<ClubPlanId, number>>;
 
-export async function clubPrices(): Promise<ClubPrices> {
-  let settings: Record<string, string> = {};
-  if (dbAvailable()) {
-    try {
-      await copyForeverPrices();
-      settings = await getSettings();
-    } catch (e) {
-      console.error("[club] getSettings failed, using default prices:", e);
-    }
+/** Thrown when the owner's prices can't be read: nothing is sold at a guessed price. */
+export class ClubPricesUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super("club prices unavailable", { cause });
+    this.name = "ClubPricesUnavailableError";
   }
+}
+
+/** The last prices read from the database, kept for a short read failure. */
+let lastReadPrices: ClubPrices | null = null;
+
+/** Test hook: forget the last prices read. */
+export function resetClubPricesMemo(): void {
+  lastReadPrices = null;
+}
+
+function pricesFrom(settings: Record<string, string>): ClubPrices {
   const row = (scope: AccessScope) =>
     Object.fromEntries(ALL_CLUB_PLANS.map((p) => [p.id, planPrice(p, settings, scope)])) as Record<
       ClubPlanId,
       number
     >;
   return { all: row(ALL_CITIES), city: row(CITIES[0].slug) };
+}
+
+/**
+ * Current Stars prices. With a database, a failed read never falls back to the
+ * built-in defaults (a tiny fraction of the owner's price): the last prices
+ * read are used, and if there are none, ClubPricesUnavailableError is thrown so
+ * no price is shown and no invoice is made until the prices can be read.
+ */
+export async function clubPrices(): Promise<ClubPrices> {
+  if (!dbAvailable()) return pricesFrom({});
+  let settings: Record<string, string>;
+  try {
+    await copyForeverPrices();
+    settings = await getSettings();
+  } catch (e) {
+    if (lastReadPrices) {
+      console.error("[club] getSettings failed, using the last prices read:", e);
+      return structuredClone(lastReadPrices);
+    }
+    console.error("[club] getSettings failed, nothing is sold until prices are read:", e);
+    throw new ClubPricesUnavailableError(e);
+  }
+  lastReadPrices = pricesFrom(settings);
+  return structuredClone(lastReadPrices);
 }
 
 /**

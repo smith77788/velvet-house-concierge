@@ -29,7 +29,9 @@ import { startMirrorTokenSync } from "./server/mirror-tokens";
 import { startMirrors } from "./bot/mirror-run";
 import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/server-fn-guard";
 import { runsBackgroundWork } from "./server/cluster-ipc";
+import { startComplianceGate } from "./server/compliance-gate";
 import { canonicalRedirect } from "./server/canonical-host";
+import { migrateSessionCookie, withMigratedCookies } from "./server/session-cookie-migration";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -67,8 +69,9 @@ try {
   console.error("[sessions] sync start failed:", e);
 }
 // Mirror bots' tokens: every process caches them so the Mini App can authorize
-// initData signed by a guest's mirror bot (verifyInitDataDetailed), not only the
-// leader that actually polls those bots.
+// initData signed by an owner-added mirror bot (verifyInitDataDetailed), not
+// only the leader that actually polls those bots. Mirror signatures never sign
+// staff in.
 try {
   startMirrorTokenSync();
 } catch (e) {
@@ -97,6 +100,13 @@ if (runsBackgroundWork()) {
   startMarketingJobs();
   // «Премьера»: open resources whose set time has come.
   startPassJobs();
+  // 18+/consent gate: hide profiles whose records expired and pull their
+  // channel posts (the database already hides cleared/revoked ones at once).
+  try {
+    startComplianceGate();
+  } catch (e) {
+    console.error("[compliance] gate start failed:", e);
+  }
   // Guests' mirror bots: one long-polling instance per active mirror token,
   // running this same escort service as a resilient alternate entrance. Leader
   // only (one poller per token); isolated so a bad mirror never affects us.
@@ -295,8 +305,17 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     // www.<domain> ↔ <domain>: one address for guests and search engines.
     const toMain = canonicalRedirect(request);
     if (toMain) return toMain;
+    // Browsers and Telegram's link fetcher ask for /favicon.ico on their own.
+    // There is no such file, so each request rendered the whole 404 page
+    // (~35 KB) across the ocean; send them to the real icon instead.
+    if (url.pathname === "/favicon.ico") {
+      return new Response(null, {
+        status: 301,
+        headers: { location: "/brand/favicon-64.png", "cache-control": "public, max-age=86400" },
+      });
+    }
     if (url.pathname.startsWith("/uploads/")) {
-      return await serveUpload(url.pathname, url.search);
+      return await serveUpload(url.pathname, url.search, request.headers.get("if-none-match"));
     }
     // Inline-card pictures (JPEG, the only format Telegram takes there).
     if (url.pathname.startsWith("/share/") && request.method === "GET") {
@@ -325,15 +344,18 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
       const flood = serverFnFlood(request);
       if (flood) return flood;
     }
+    // A sign-in cookie under its old name moves to the new one without signing out.
+    const migrated = migrateSessionCookie(request);
     // Server functions read the whole body before any validator runs.
-    const limited = limitRequestBody(request);
+    const limited = limitRequestBody(migrated.request);
     if (limited instanceof Response) return limited;
     const handler = await getServerEntry();
     const response = await handler.fetch(limited, env, ctx);
     // A chunked body cut off mid-stream is the client's fault, not an outage.
     if (bodyOverflowed(limited)) return tooLarge();
     const normalized = await normalizeCatastrophicSsrResponse(response, request.signal);
-    return serverFn ? withPrivateNoStore(request, normalized) : normalized;
+    const out = serverFn ? withPrivateNoStore(request, normalized) : normalized;
+    return withMigratedCookies(out, migrated.setCookies);
   } catch (error) {
     if (isClientDisconnect(error, request.signal)) {
       console.warn("[web] client disconnected mid-request");

@@ -374,7 +374,9 @@ export const appChatThread = createServerFn({ method: "POST" })
     const msgs = data.after
       ? await chatMessagesAfter(chat.id, data.after)
       : await chatMessages(chat.id, 200);
-    await markChatRead(chat.id, role);
+    // A later insert must not acknowledge messages outside this returned page.
+    const last = msgs.at(-1);
+    if (last) await markChatRead(chat.id, role, last.id);
     return {
       ok: true,
       chat: {
@@ -442,12 +444,8 @@ export const appChatSend = createServerFn({ method: "POST" })
     if (!chat || !role) return problem("notFound");
     const r = await sendFromApp(chat, role, data.text);
     if (!r.ok) return r;
-    // The message is already archived. A failed read marker must not prompt a resend.
-    try {
-      await markChatRead(chat.id, role);
-    } catch {
-      console.warn("[model-chat] App message saved; read marker was not updated");
-    }
+    // Sending a message is not a read acknowledgement. The thread fetch is
+    // refreshed by the app after sending and owns the read marker.
     return { ok: true, delivered: r.delivered };
   });
 

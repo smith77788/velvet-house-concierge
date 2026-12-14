@@ -151,8 +151,8 @@ let bot: Bot | null = null;
 // Kept on globalThis like the status: the Nitro plugin and the SSR entry may
 // load this module separately, and shutdown must reach whichever one started.
 const liveBot = globalThis as typeof globalThis & {
-  __velvetHouseBot?: Bot;
-  __velvetHouseScheduler?: UpdateScheduler;
+  __trumpCurvesBot?: Bot;
+  __trumpCurvesScheduler?: UpdateScheduler;
 };
 
 const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
@@ -612,7 +612,7 @@ export function startBot(): void {
   bot = new Bot(token);
   // Innermost transformer: a 429 is waited out before any other layer sees it.
   bot.api.config.use(floodRetry());
-  liveBot.__velvetHouseBot = bot;
+  liveBot.__trumpCurvesBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
     `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
@@ -622,7 +622,7 @@ export function startBot(): void {
   // bot running this same service, see mirror-run.ts) gets the identical set.
   // The main bot passes primary:true, which also starts the once-per-deployment
   // background jobs (sweeps, reminders); mirrors get handlers only.
-  liveBot.__velvetHouseScheduler = configureHandlers(bot, { primary: true });
+  liveBot.__trumpCurvesScheduler = configureHandlers(bot, { primary: true });
 
   // bot.start() resolves only once polling STOPS, so it must not be awaited
   // here. Run the pre-flight + launch in the background and surface any
@@ -1672,13 +1672,13 @@ let stopping = false;
  */
 export async function stopBot(): Promise<void> {
   stopping = true;
-  const running = liveBot.__velvetHouseBot;
+  const running = liveBot.__trumpCurvesBot;
   if (!running?.isRunning()) return;
   try {
     await running.stop();
     console.log("[bot] polling stopped for shutdown.");
     // Let replies already in progress finish (shutdown gives the bot 2 s).
-    const scheduler = liveBot.__velvetHouseScheduler;
+    const scheduler = liveBot.__trumpCurvesScheduler;
     if (scheduler && scheduler.pending() > 0) {
       const drained = await scheduler.drain(1_500);
       if (!drained)

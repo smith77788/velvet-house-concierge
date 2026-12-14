@@ -24,6 +24,7 @@ import {
   readSession,
   signSession,
   verifyLoginWidget,
+  LEGACY_SESSION_COOKIE,
   SESSION_COOKIE,
   SESSION_DAYS,
 } from "@/server/client-session";
@@ -167,6 +168,7 @@ export const meLogin = createServerFn({ method: "POST" })
 
 export const meLogout = createServerFn({ method: "POST" }).handler(async () => {
   deleteCookie(SESSION_COOKIE, { path: "/" });
+  deleteCookie(LEGACY_SESSION_COOKIE, { path: "/" });
   return { ok: true as const };
 });
 
