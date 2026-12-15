@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
 import { DraftResume } from "@/components/site/DraftResume";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
-import { CITIES, cityName, countryName } from "@/lib/cities";
+import { CITIES, cityImage, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { useReplyPromise } from "@/lib/useReplyPromise";
 import { getTelegramUser, haptic } from "@/lib/telegram";
@@ -190,12 +190,14 @@ type CityCardModel = {
   country: string;
   count: number;
   free: number;
-  cover?: ProfileRow;
+  image: string;
 };
 
 /**
- * A city as a photo card: one tap opens the catalogue already filtered to it,
- * so a first-time guest reaches real profiles without hunting for filters.
+ * A city as a picture card: the city itself (the owner's photo or the built-in
+ * illustration), never a profile's portrait. One tap opens the catalogue
+ * already filtered to it, so a first-time guest reaches real profiles without
+ * hunting for filters.
  */
 function CityCard({ city, index }: { city: CityCardModel; index: number }) {
   const { t, locale } = useI18n();
@@ -208,21 +210,15 @@ function CityCard({ city, index }: { city: CityCardModel; index: number }) {
         onClick={() => haptic.tap()}
         className="home-city-card"
       >
-        {city.cover?.heroImageUrl ? (
-          <img
-            src={photoSrc(city.cover.heroImageUrl, 480)}
-            alt=""
-            loading={index < 2 ? "eager" : "lazy"}
-            decoding="async"
-            width={360}
-            height={480}
-            {...fadeIn}
-          />
-        ) : (
-          <span className="home-city-monogram" aria-hidden="true">
-            {name.slice(0, 1)}
-          </span>
-        )}
+        <img
+          src={photoSrc(city.image, 480)}
+          alt=""
+          loading={index < 2 ? "eager" : "lazy"}
+          decoding="async"
+          width={360}
+          height={450}
+          {...fadeIn}
+        />
         <span className="home-city-shade" aria-hidden="true" />
         <span className="home-city-copy">
           <small>{countryName(city.country, locale)}</small>
@@ -311,29 +307,25 @@ function HomePage() {
     () => profiles.filter((profile) => profile.status !== "draft"),
     [profiles],
   );
-  // Each city gets its own cover: a profile who works in two cities is the
-  // face of only one, so the row never shows the same portrait twice.
-  const cityCards = useMemo<CityCardModel[]>(() => {
-    const used = new Set<string>();
-    return liveCityList
-      .map((city) => {
-        const inCity = visibleProfiles.filter((profile) => profileMatchesCity(profile, city.slug));
-        const withPhoto = inCity
-          .filter((profile) => profile.heroImageUrl)
-          .sort((a, b) => Number(!!b.top) - Number(!!a.top));
-        const cover = withPhoto.find((profile) => !used.has(profile.id)) ?? withPhoto[0];
-        if (cover) used.add(cover.id);
-        return {
-          slug: city.slug,
-          country: city.country,
-          count: inCity.length,
-          free: inCity.filter((profile) => profile.availability === "available").length,
-          cover,
-        };
-      })
-      .filter((city) => city.count > 0)
-      .sort((a, b) => b.count - a.count);
-  }, [visibleProfiles, liveCityList]);
+  const cityCards = useMemo<CityCardModel[]>(
+    () =>
+      liveCityList
+        .map((city) => {
+          const inCity = visibleProfiles.filter((profile) =>
+            profileMatchesCity(profile, city.slug),
+          );
+          return {
+            slug: city.slug,
+            country: city.country,
+            count: inCity.length,
+            free: inCity.filter((profile) => profile.availability === "available").length,
+            image: cityImage(city.slug),
+          };
+        })
+        .filter((city) => city.count > 0)
+        .sort((a, b) => b.count - a.count),
+    [visibleProfiles, liveCityList],
+  );
   const loading = isLoading && profiles.length === 0;
   // Recommended profiles: a two-column grid by default, or the swipe rail.
   const [homeView, setHomeView] = useViewPref("vh_home_view", "grid", HOME_VIEWS);

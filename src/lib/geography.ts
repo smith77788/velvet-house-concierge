@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   CITIES,
   COUNTRIES,
+  DEFAULT_CITY_IMAGE,
   isBuiltinCity,
   isBuiltinCountry,
   type City,
@@ -171,19 +172,38 @@ export const citySchema = z.object({
   introAr: z.string().trim().min(1).max(600),
 }) satisfies z.ZodType<City, unknown>;
 
+/** A city cover: a photo stored on this server (/uploads/<name>) or an https URL. */
+export const cityCoverSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .regex(/^(\/uploads\/[A-Za-z0-9][A-Za-z0-9._-]*|https:\/\/\S+)$/);
+
 export const geographySchema = z.object({
   countries: z.array(countryNamesSchema).max(100).default([]),
   cities: z.array(citySchema).max(500).default([]),
+  // A broken entry drops only itself, never the owner's whole geography.
+  covers: z
+    .record(z.string(), z.unknown())
+    .default({})
+    .transform((raw) => {
+      const out: Record<string, string> = {};
+      for (const [slug, url] of Object.entries(raw)) {
+        const ok = cityCoverSchema.safeParse(url);
+        if (ok.success && /^[a-z0-9-]{1,48}$/.test(slug)) out[slug] = ok.data;
+      }
+      return out;
+    }),
 });
 
 /** Stored value → extra geography. Broken data never takes the site down. */
 export function parseGeography(raw: string | undefined | null): GeographyExtra {
-  if (!raw) return { countries: [], cities: [] };
+  if (!raw) return { countries: [], cities: [], covers: {} };
   try {
     const parsed = geographySchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : { countries: [], cities: [] };
+    return parsed.success ? parsed.data : { countries: [], cities: [], covers: {} };
   } catch {
-    return { countries: [], cities: [] };
+    return { countries: [], cities: [], covers: {} };
   }
 }
 
@@ -192,7 +212,7 @@ export function geographyGroups(): Array<{
   code: string;
   ru: string;
   builtin: boolean;
-  cities: Array<{ slug: string; ru: string; builtin: boolean }>;
+  cities: Array<{ slug: string; ru: string; builtin: boolean; image: string }>;
 }> {
   return Object.entries(COUNTRIES).map(([code, c]) => ({
     code,
@@ -202,6 +222,7 @@ export function geographyGroups(): Array<{
       slug: x.slug,
       ru: x.ru,
       builtin: isBuiltinCity(x.slug),
+      image: x.image || DEFAULT_CITY_IMAGE,
     })),
   }));
 }
