@@ -59,7 +59,7 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
       WHERE id = ${ids["Диана"]}`;
     await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${ids["Ника"]}, ${tomorrow})`;
     ids["Старая"] = await db.insertProfile({ ...base, name: "Старая", city_slug: "moscow" });
-    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${ids["Старая"]}`;
+    await sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${ids["Старая"]}`;
   });
 
   afterAll(async () => {

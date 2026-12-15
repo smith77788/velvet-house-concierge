@@ -36,7 +36,7 @@ describe.skipIf(!BASE)("public reviews respect profile visibility and freshness"
     live = await profile("Открытая");
     stale = await profile("Устаревшая");
     privateProfile = await profile("Закрытая", { private: true });
-    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
+    await db.sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${stale}`;
     await db.sql()`
       INSERT INTO reviews (profile_id, profile_name, rating, text, status)
       VALUES

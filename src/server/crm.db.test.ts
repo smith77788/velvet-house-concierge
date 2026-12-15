@@ -261,7 +261,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const close = await mk("Вера", "dubai", 25);
     const far = await mk("Галя", "moscow", 39);
     const stale = await mk("Старая", "dubai", 26);
-    await s`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
+    await s`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${stale}`;
     const u = { id: 303, first_name: "Олег" };
     await plus.recordInterest(u, seen, "view");
     await plus.recordInterest(u, seen, "view"); // counted once per hour

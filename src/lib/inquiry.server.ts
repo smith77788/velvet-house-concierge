@@ -17,7 +17,7 @@ import { canView, getAccess } from "@/server/club";
 import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 import { buildRequestReceipt } from "@/server/request-receipt";
-import { isFreshProfile } from "./freshness";
+import { hasPublicUpdateDate } from "./freshness";
 
 export type SubmitInquiryResult =
   /**
@@ -68,7 +68,7 @@ export const submitInquiry = createServerFn({ method: "POST" })
     }
     if (dbAvailable() && inquiry.profileId && /^[0-9a-f-]{36}$/i.test(inquiry.profileId)) {
       const profile = await getProfileById(inquiry.profileId).catch(() => null);
-      if (!profile || profile.status !== "published" || !isFreshProfile(profile.updated_at))
+      if (!profile || profile.status !== "published" || !hasPublicUpdateDate(profile.updated_at))
         return { ok: false, reason: "undeliverable" };
     }
     // The managers see the profile's real name, not whatever the page sent.
@@ -190,7 +190,7 @@ export const requestPrice = createServerFn({ method: "POST" })
     if (dbAvailable()) {
       if (!/^[0-9a-f-]{36}$/i.test(data.profileId)) return { ok: false, reason: "undeliverable" };
       profile = await getProfileById(data.profileId);
-      if (!profile || profile.status !== "published" || !isFreshProfile(profile.updated_at))
+      if (!profile || profile.status !== "published" || !hasPublicUpdateDate(profile.updated_at))
         return { ok: false, reason: "undeliverable" };
       if (profile.private && !isAdminUser(user)) {
         const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean);

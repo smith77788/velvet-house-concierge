@@ -6,7 +6,6 @@ import { ensureCalendarSchema } from "./calendar";
 import { parseEvening, mergeAsk, type EveningAsk } from "@/lib/evening-parse";
 import { CITIES, getCity } from "@/lib/cities";
 import { DURATION_LABEL } from "@/lib/durations";
-import { FRESH_DAYS } from "@/lib/freshness";
 import { ruDay } from "@/lib/model-agent";
 import { priceGuideOf, type PriceGuide } from "@/lib/price-guide";
 
@@ -117,7 +116,6 @@ export async function pickCandidates(ask: EveningAsk, tgUserId: number): Promise
       p.price_from, p.price_currency, p.price_unit
     FROM profiles p
     WHERE p.status = 'published' AND NOT p.private AND p.city_slug = ${ask.citySlug}
-      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND p.updated_at <= now()
       AND p.availability <> 'unavailable'
       AND (${ask.day}::date IS NULL OR NOT EXISTS (

@@ -2,7 +2,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { CITIES, cityName } from "@/lib/cities";
 import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { isTopNow } from "@/lib/profile-top";
-import { isFreshProfile } from "@/lib/freshness";
+import { hasPublicUpdateDate } from "@/lib/freshness";
 import { dbAvailable, listPhotosFor, listProfiles, type DBProfile } from "@/server/db";
 import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
 import { listChatFlags } from "@/server/model-chat";
@@ -316,7 +316,7 @@ export async function publicProfileAvailable(profileId: string): Promise<boolean
     !!profile &&
     profile.status === "published" &&
     !profile.private &&
-    isFreshProfile(profile.updated_at)
+    hasPublicUpdateDate(profile.updated_at)
   );
 }
 

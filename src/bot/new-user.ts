@@ -18,7 +18,7 @@ import { storedGuestLang } from "./guest-lang";
 import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
 import { welcomeEnabled } from "@/server/welcome";
 import { deliveryFailureOf } from "@/lib/bot-reachability";
-import { isFreshProfile } from "@/lib/freshness";
+import { hasPublicUpdateDate } from "@/lib/freshness";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
 export const NEW_USER_HELLO = {
@@ -86,7 +86,7 @@ async function sharedProfileName(startParam: string | null | undefined): Promise
   const shared = PROFILE_START_RE.exec(startParam ?? "");
   if (!shared || !dbAvailable()) return null;
   const p = await getProfileById(shared[2].toLowerCase()).catch(() => null);
-  return p && p.status === "published" && !p.private && isFreshProfile(p.updated_at)
+  return p && p.status === "published" && !p.private && hasPublicUpdateDate(p.updated_at)
     ? p.name
     : null;
 }

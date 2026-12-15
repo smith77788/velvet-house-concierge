@@ -58,7 +58,7 @@ describe.skipIf(!BASE)("win-back (real DB)", () => {
     for (const n of ["A", "B", "C"]) await profile(n);
     await profile("D", "dubai");
     await profile("Stale");
-    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE name = 'Stale'`;
+    await db.sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE name = 'Stale'`;
     await db.insertLead({
       name: "x",
       city: "moscow",

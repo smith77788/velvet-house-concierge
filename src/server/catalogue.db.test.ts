@@ -60,7 +60,7 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
       status: "draft",
     });
     const stale = await profile({ name: "Устаревшая" });
-    await db.sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
+    await db.sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${stale}`;
 
     const pub = (await db.listProfiles({ onlyPublished: true })).map((p) => p.id);
     expect(pub).toContain(open);

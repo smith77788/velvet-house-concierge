@@ -1,6 +1,5 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { getTrustPassport } from "./trust-passport";
-import { FRESH_DAYS } from "@/lib/freshness";
 import {
   computeCityLiquidity,
   computeProfileQuality,
@@ -32,7 +31,6 @@ export async function getCityLiquiditySignals(days = 30): Promise<CityLiquidityS
       FROM profile_locations pl
       JOIN profiles p ON p.id = pl.profile_id
       WHERE p.status = 'published' AND NOT p.private
-        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
         AND p.updated_at <= now()
       GROUP BY pl.city_slug
       ORDER BY pl.city_slug
@@ -78,7 +76,6 @@ export async function getProfileQualitySignals(
     SELECT id, availability, updated_at
     FROM profiles
     WHERE id IN ${sql()(ids)} AND status = 'published' AND NOT private
-      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
   `;
   const output: Record<string, ProfileQualitySignal> = {};

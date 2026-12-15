@@ -9,17 +9,17 @@ describe("profile calendar access", () => {
     expect(canViewCalendarForProfile(open, undefined)).toBe(true);
   });
 
-  it("fails closed for stale or future-dated profile rows", () => {
-    const now = Date.parse("2026-10-12T12:00:00Z");
+  it("keeps old profiles open and fails closed for future-dated rows", () => {
+    const now = Date.now();
     expect(
       canViewCalendarForProfile(
-        { ...open, updated_at: new Date(now - 31 * 86_400_000).toISOString() },
+        { ...open, updated_at: new Date(now - 90 * 86_400_000).toISOString() },
         undefined,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canViewCalendarForProfile(
-        { ...open, updated_at: new Date(now + 60_000).toISOString() },
+        { ...open, updated_at: new Date(now + 3_600_000).toISOString() },
         undefined,
       ),
     ).toBe(false);

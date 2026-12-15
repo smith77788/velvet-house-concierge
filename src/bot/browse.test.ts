@@ -277,13 +277,13 @@ describe("browse in the bot", () => {
     expect(results).toEqual([true, false, false]);
   });
 
-  it("does not authorize stale or closed profile URLs", async () => {
+  it("keeps old published profiles open but never closed ones", async () => {
     expect(await publicProfileAvailable("a")).toBe(true);
     store.profiles = store.profiles.map((p) =>
-      p.id === "a" ? { ...p, updated_at: new Date(Date.now() - 31 * 86_400_000).toISOString() } : p,
+      p.id === "a" ? { ...p, updated_at: new Date(Date.now() - 90 * 86_400_000).toISOString() } : p,
     );
     resetBrowseCache();
-    expect(await publicProfileAvailable("a")).toBe(false);
+    expect(await publicProfileAvailable("a")).toBe(true);
     expect(await publicProfileAvailable("closed")).toBe(false);
   });
 });

@@ -157,7 +157,7 @@ describe.skipIf(!BASE)("request form submission (real DB)", () => {
 
   it("refuses a price request for a stale profile link", async () => {
     const { signSession } = await import("./client-session");
-    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${profileId}`;
+    await sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${profileId}`;
     site.cookie = signSession({ id: 6161, first_name: "Stale", username: "stale" })!;
     try {
       expect(

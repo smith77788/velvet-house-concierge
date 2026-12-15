@@ -5,7 +5,6 @@ import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/prof
 import type { Availability } from "@/lib/cities";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 import { normalizeConciergeBrief } from "@/lib/concierge-brief";
-import { FRESH_DAYS } from "@/lib/freshness";
 import { dataKeyReady, openRow } from "./data-crypto";
 import { sealedContact } from "./lead-contact-seal";
 
@@ -558,7 +557,9 @@ export function ensureSchema(): Promise<void> {
     // boot and the first request do not wait for it.
     void _schemaReady
       .then(() => sealLeadContacts())
-      .catch((e) => console.warn("[db] sealing lead contacts:", e instanceof Error ? e.message : e));
+      .catch((e) =>
+        console.warn("[db] sealing lead contacts:", e instanceof Error ? e.message : e),
+      );
   }
   return _schemaReady;
 }
@@ -600,8 +601,8 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
   await ensureSchema();
   // "Published" means the public catalogue: closed (private) profiles never
   // reach the website, its API or the sitemap. A public profile also needs a
-  // recent review: stale or future-dated rows are fail-closed here so every
-  // bot and web catalogue consumer shares the same freshness boundary.
+  // valid update time: future-dated rows are fail-closed here. Age alone never
+  // hides a published profile (the admin's «На сайте» count must match the site).
   // The published list feeds every catalogue page and bot screen: the raw
   // import post (source_payload, up to 20 KB a profile) is never shown there,
   // so it is not read. The later NULL column wins over the one in *.
@@ -610,7 +611,6 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
         SELECT *, NULL::jsonb AS source_payload
         FROM profiles
         WHERE status = 'published' AND NOT private AND vhc_profile_compliant(id)
-          AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
           AND updated_at <= now()
         ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
                  CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
@@ -626,7 +626,6 @@ export async function listPrivateProfiles(): Promise<DBProfile[]> {
   const rows = await s<DBProfile[]>`
     SELECT * FROM profiles
     WHERE status = 'published' AND private AND vhc_profile_compliant(id)
-      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
     ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
              CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
@@ -1062,7 +1061,6 @@ export async function claimChannelPost(id: string): Promise<number | null> {
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${-now}
     WHERE id = ${id} AND status = 'published' AND NOT private AND vhc_profile_compliant(id)
-      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
       AND (channel_message_id IS NULL
         OR (channel_message_id < 0 AND channel_message_id > ${-(now - CHANNEL_CLAIM_STALE_SECONDS)}))
@@ -1084,7 +1082,7 @@ export async function confirmChannelPost(
   const [row] = await sql()<{ id: string }[]>`
     UPDATE profiles SET channel_message_id = ${messageId}
     WHERE id = ${id} AND channel_message_id = ${claim} AND status = 'published' AND NOT private
-      AND vhc_profile_compliant(id) AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
+      AND vhc_profile_compliant(id)
       AND updated_at <= now()
     RETURNING id`;
   if (row) return true;
