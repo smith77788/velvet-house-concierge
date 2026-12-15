@@ -6,6 +6,7 @@ import { findPhotoMatches, markPhotoMatchOk, resetUniqueCache } from "@/server/p
 import {
   AGE_DOCS,
   complianceOverview,
+  confirmComplianceMany,
   setAgeCheck,
   setConsent,
   type AgeDoc,
@@ -80,6 +81,20 @@ export const adminSetConsent = createServerFn({ method: "POST" })
     const admin = requirePerm(data.initData, "moderation", "profiles");
     await setConsent(data.profileId, data.on, actorName(admin));
     return { ok: true as const };
+  });
+
+export const adminBulkConfirmCompliance = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ profileIds: z.array(uuid).min(1).max(500), doc: z.enum(AGE_DOCS) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requirePerm(data.initData, "moderation", "profiles");
+    const updated = await confirmComplianceMany(
+      data.profileIds,
+      data.doc as AgeDoc,
+      actorName(admin),
+    );
+    return { updated };
   });
 
 export const adminVideoChecks = createServerFn({ method: "POST" })

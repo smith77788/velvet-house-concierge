@@ -173,6 +173,8 @@ export type ComplianceOverviewRow = ComplianceRecord & {
   name: string;
   city: string;
   status: string;
+  /** Hidden by the 18+/consent gate: returns to the site once both records are valid. */
+  onHold: boolean;
   lastVideoAt: string | null;
 };
 
@@ -188,14 +190,16 @@ export async function complianceOverview(): Promise<ComplianceOverviewRow[]> {
       name: string;
       city_slug: string;
       status: string;
+      on_hold: boolean;
       last_video: Date | null;
     })[]
   >`
     SELECT p.id, p.name, p.city_slug, p.status, c.*,
+      (p.compliance_hold_at IS NOT NULL) AS on_hold,
       (SELECT max(v.reviewed_at) FROM profile_video_checks v
         WHERE v.profile_id = p.id AND v.status = 'approved') AS last_video
     FROM profiles p LEFT JOIN profile_compliance c ON c.profile_id = p.id
-    ORDER BY (p.status = 'published') DESC,
+    ORDER BY (p.status = 'published' OR p.compliance_hold_at IS NOT NULL) DESC,
       (c.age_checked_at IS NOT NULL AND c.consent_at IS NOT NULL) ASC, p.name`;
   return rows.map((r) => ({
     ...(r.profile_id ? mapRow(r) : EMPTY_COMPLIANCE),
@@ -203,6 +207,48 @@ export async function complianceOverview(): Promise<ComplianceOverviewRow[]> {
     name: r.name,
     city: r.city_slug,
     status: r.status,
+    onHold: !!r.on_hold,
     lastVideoAt: iso(r.last_video),
   }));
+}
+
+/**
+ * Record both checks for many profiles at once: the manager saw an 18+
+ * document of the given kind and the person's consent for each of them.
+ * Profiles the gate was holding return to the site by themselves (trigger in
+ * db.ts). Returns how many profiles were recorded.
+ */
+export async function confirmComplianceMany(
+  profileIds: string[],
+  doc: AgeDoc,
+  by: string,
+): Promise<number> {
+  const ids = [...new Set(profileIds)];
+  if (!ids.length) return 0;
+  await ensureComplianceSchema();
+  const now = new Date();
+  const expires = new Date(now.getTime() + 180 * 86_400_000);
+  const rows = ids.map((profileId) => ({
+    profile_id: profileId,
+    age_checked_at: now,
+    age_checked_by: by,
+    age_doc: doc,
+    age_expires_at: expires,
+    age_revoked_at: null,
+    consent_at: now,
+    consent_by: by,
+    consent_expires_at: expires,
+    consent_revoked_at: null,
+  }));
+  const done = await sql()<{ profile_id: string }[]>`
+    INSERT INTO profile_compliance ${sql()(rows)}
+    ON CONFLICT (profile_id) DO UPDATE SET
+      age_checked_at = EXCLUDED.age_checked_at, age_checked_by = EXCLUDED.age_checked_by,
+      age_doc = EXCLUDED.age_doc, age_expires_at = EXCLUDED.age_expires_at,
+      age_revoked_at = NULL,
+      consent_at = EXCLUDED.consent_at, consent_by = EXCLUDED.consent_by,
+      consent_expires_at = EXCLUDED.consent_expires_at,
+      consent_revoked_at = NULL, updated_at = now()
+    RETURNING profile_id`;
+  return done.length;
 }

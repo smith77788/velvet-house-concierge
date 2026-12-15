@@ -4,6 +4,7 @@ import { errorText, errorTextOr } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import {
+  adminBulkConfirmCompliance,
   adminCompliance,
   adminPhotoMatchOk,
   adminPhotoMatches,
@@ -620,6 +621,8 @@ function Compliance({ initData }: { initData: () => string }) {
   const qc = useQueryClient();
   const [onlyMissing, setOnlyMissing] = useState(true);
   const [openPassport, setOpenPassport] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [bulkDoc, setBulkDoc] = useState<(typeof DOCS)[number][0]>("passport");
   const q = useQuery({
     queryKey: ["admin-compliance"],
     queryFn: () => adminCompliance({ data: { initData: initData() } }),
@@ -638,23 +641,38 @@ function Compliance({ initData }: { initData: () => string }) {
     onSuccess: refresh,
     onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить")),
   });
-  const rows = (q.data?.rows ?? []).filter(
-    (r) =>
-      !onlyMissing ||
-      (r.status === "published" &&
-        (!current(r.ageCheckedAt, r.ageExpiresAt, r.ageRevokedAt) ||
-          !current(r.consentAt, r.consentExpiresAt, r.consentRevokedAt))),
-  );
-  const missing = (q.data?.rows ?? []).filter(
-    (r) =>
-      r.status === "published" &&
-      (!current(r.ageCheckedAt, r.ageExpiresAt, r.ageRevokedAt) ||
-        !current(r.consentAt, r.consentExpiresAt, r.consentRevokedAt)),
-  ).length;
+  const bulk = useMutation({
+    mutationFn: (v: { profileIds: string[]; doc: (typeof DOCS)[number][0] }) =>
+      adminBulkConfirmCompliance({ data: { initData: initData(), ...v } }),
+    onSuccess: (res) => {
+      toast.success(`Отмечено анкет: ${res.updated}`);
+      setPicked(new Set());
+      refresh();
+    },
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить")),
+  });
+  // A profile needs the marks while it is on the site or held back by the
+  // 18+/consent gate (it returns to the site once both marks are set).
+  const needsMarks = (r: NonNullable<typeof q.data>["rows"][number]) =>
+    (r.status === "published" || r.onHold) &&
+    (!current(r.ageCheckedAt, r.ageExpiresAt, r.ageRevokedAt) ||
+      !current(r.consentAt, r.consentExpiresAt, r.consentRevokedAt));
+  const rows = (q.data?.rows ?? []).filter((r) => !onlyMissing || needsMarks(r));
+  const missing = (q.data?.rows ?? []).filter(needsMarks).length;
+  const shownIds = rows.map((r) => r.profileId);
+  const pickedShown = shownIds.filter((id) => picked.has(id));
+  const allPicked = shownIds.length > 0 && pickedShown.length === shownIds.length;
+  const toggle = (id: string, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   return (
     <Section
       title="Возраст и согласие"
-      hint="Отметьте, что видели документ (18+) и согласие человека на публикацию. Сам документ не загружается и не хранится: только кто проверил, когда и какой документ. Гости видят лишь «Возраст 18+ подтверждён»."
+      hint="Отметьте, что видели документ (18+) и согласие человека на публикацию. Сам документ не загружается и не хранится: только кто проверил, когда и какой документ. Гости видят лишь «Возраст 18+ подтверждён». Можно отметить сразу несколько анкет."
       actions={
         <label className="flex items-center gap-2 text-[13px] text-ink-2">
           <input
@@ -666,22 +684,82 @@ function Compliance({ initData }: { initData: () => string }) {
         </label>
       }
     >
+      {rows.length > 0 && (
+        <div className="mb-3 space-y-2 rounded-xl border border-line p-3">
+          <label className="flex min-h-11 items-center gap-2 text-[14px] text-ink">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              onChange={(e) =>
+                setPicked((prev) => {
+                  const next = new Set(prev);
+                  for (const id of shownIds) {
+                    if (e.target.checked) next.add(id);
+                    else next.delete(id);
+                  }
+                  return next;
+                })
+              }
+            />
+            Выбрать все показанные ({shownIds.length})
+          </label>
+          {pickedShown.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+              <select
+                className={INPUT}
+                value={bulkDoc}
+                aria-label="Документ, по которому проверен возраст"
+                onChange={(e) => setBulkDoc(e.target.value as (typeof DOCS)[number][0])}
+              >
+                {DOCS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    18+ по документу: {l}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={bulk.isPending}
+                onClick={() => bulk.mutate({ profileIds: pickedShown, doc: bulkDoc })}
+              >
+                {bulk.isPending
+                  ? "Сохраняю…"
+                  : `Подтвердить 18+ и согласие у выбранных (${pickedShown.length})`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {q.isLoading ? (
         <p className="text-sm text-ink-muted">Загрузка…</p>
       ) : !rows.length ? (
-        <Empty>{onlyMissing ? "У всех опубликованных анкет есть отметки." : "Анкет нет."}</Empty>
+        <Empty>{onlyMissing ? "У всех анкет на сайте есть отметки." : "Анкет нет."}</Empty>
       ) : (
         <ul className="space-y-2">
           {rows.map((r) => (
             <li key={r.profileId} className="rounded-xl border border-line p-3 space-y-2">
               <div className="flex items-baseline justify-between gap-2">
-                <ProfileName
-                  id={r.profileId}
-                  name={r.name}
-                  className="min-w-0 truncate font-serif text-[1.0625rem] text-ink"
-                />
+                <label className="flex min-w-0 items-baseline gap-2">
+                  <input
+                    type="checkbox"
+                    className="shrink-0 self-center"
+                    checked={picked.has(r.profileId)}
+                    aria-label={`Выбрать: ${r.name}`}
+                    onChange={(e) => toggle(r.profileId, e.target.checked)}
+                  />
+                  <ProfileName
+                    id={r.profileId}
+                    name={r.name}
+                    className="min-w-0 truncate font-serif text-[1.0625rem] text-ink"
+                  />
+                </label>
                 <span className="shrink-0 text-[11px] text-ink-muted">
-                  {r.status === "published" ? "опубликована" : r.status}
+                  {r.status === "published"
+                    ? "опубликована"
+                    : r.onHold
+                      ? "скрыта до отметок"
+                      : r.status}
                   {r.lastVideoAt ? ` · видео ${dateFmt(r.lastVideoAt)}` : ""}
                 </span>
               </div>
