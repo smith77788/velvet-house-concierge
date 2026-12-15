@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshnessLabel, isFreshProfile } from "./freshness";
+import { freshnessLabel, hasPublicUpdateDate } from "./freshness";
 
 describe("freshnessLabel", () => {
   const now = Date.parse("2026-10-12T12:00:00Z");
@@ -16,10 +16,11 @@ describe("freshnessLabel", () => {
     expect(freshnessLabel("2030-01-01T00:00:00Z", "ru", now)).toBeNull();
   });
 
-  it("fails closed for profile actions when freshness is unknown or expired", () => {
-    expect(isFreshProfile(ago(29), now)).toBe(true);
-    expect(isFreshProfile(ago(31), now)).toBe(false);
-    expect(isFreshProfile(null, now)).toBe(false);
-    expect(isFreshProfile("2030-01-01T00:00:00Z", now)).toBe(false);
+  it("keeps old profiles public and fails closed only on unknown or future dates", () => {
+    expect(hasPublicUpdateDate(ago(29), now)).toBe(true);
+    expect(hasPublicUpdateDate(ago(31), now)).toBe(true);
+    expect(hasPublicUpdateDate(ago(400), now)).toBe(true);
+    expect(hasPublicUpdateDate(null, now)).toBe(false);
+    expect(hasPublicUpdateDate("2030-01-01T00:00:00Z", now)).toBe(false);
   });
 });

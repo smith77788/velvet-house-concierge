@@ -58,7 +58,7 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
     await profile("Жанна", { private: true });
     await profile("Зоя", { status: "draft" });
     const stale = await profile("Старая анкета");
-    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
+    await sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${stale}`;
 
     const state = await alt.requestedProfileState(wanted, day);
     expect(state?.reason).toBe("busy");
@@ -72,7 +72,7 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
     expect(await alt.requestedProfileState(wanted, addDays(day, 1))).toBeNull();
 
     // A stale requested profile must not produce a rebook or alternative link.
-    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${wanted}`;
+    await sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${wanted}`;
     expect(await alt.requestedProfileState(wanted, day)).toBeNull();
   });
 

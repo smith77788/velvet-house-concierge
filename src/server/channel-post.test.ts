@@ -84,8 +84,8 @@ describe("announceProfile", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("never posts a stale profile to the public channel", async () => {
-    store.profile.updated_at = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  it("never posts a future-dated profile to the public channel", async () => {
+    store.profile.updated_at = new Date(Date.now() + 3_600_000).toISOString();
     expect(await announceProfile("p1")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });

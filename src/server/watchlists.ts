@@ -2,7 +2,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { canView, getAccess, type AccessGrant } from "./club";
 import { allowSubmissionDistributed, escapeHtml, notifyAdmins, notifyClient } from "./inquiry";
 import { formatDay, inHorizon, isDayKey, todayKey } from "@/lib/calendar";
-import { FRESH_DAYS, isFreshProfile } from "@/lib/freshness";
+import { hasPublicUpdateDate } from "@/lib/freshness";
 import { webAppUrl } from "./webapp-url";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,7 +160,7 @@ async function canWatchProfile(
     WHERE p.id = ${profileId}
     GROUP BY p.id
     LIMIT 1`;
-  if (!profile || profile.status !== "published" || !isFreshProfile(profile.updated_at))
+  if (!profile || profile.status !== "published" || !hasPublicUpdateDate(profile.updated_at))
     throw new Error("PROFILE_UNAVAILABLE");
   if (profile.private) {
     const grants: AccessGrant[] = await getAccess(userId);
@@ -258,7 +258,6 @@ export async function listAvailabilityWatches(
     JOIN profiles p ON p.id = w.profile_id
     LEFT JOIN profile_locations pl ON pl.profile_id = p.id
     WHERE w.tg_user_id = ${userId} AND w.status = 'active' AND p.status = 'published'
-      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND p.updated_at <= now()
     GROUP BY w.id, p.id
     ORDER BY w.created_at DESC LIMIT ${safeLimit}`;
@@ -320,7 +319,6 @@ export async function notifyAvailabilityWatchers(
     WHERE w.profile_id = ${profileId}::uuid
       AND w.status = 'active'
       AND p.status = 'published'
-      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND p.updated_at <= now()
       AND p.availability <> 'unavailable'
       AND (w.requested_day IS NULL OR w.requested_day = ANY(${days}::date[]))

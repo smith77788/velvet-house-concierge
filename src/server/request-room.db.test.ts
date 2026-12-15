@@ -56,7 +56,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
     const [stale] = await sql()<
       { id: string }[]
     >`INSERT INTO profiles (name, city_slug, status, updated_at)
-       VALUES ('Stale room profile', 'dubai', 'published', now() - interval '31 days')
+       VALUES ('Stale room profile', 'dubai', 'published', now() + interval '1 day')
        RETURNING id`;
     await expect(
       rooms.createRequestRoom(

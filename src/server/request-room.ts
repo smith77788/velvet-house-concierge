@@ -17,7 +17,6 @@ import {
 } from "./availability-integrity";
 import { getCity } from "@/lib/cities";
 import { addDays, isDayKey } from "@/lib/calendar";
-import { FRESH_DAYS } from "@/lib/freshness";
 import {
   planMultiCityItinerary,
   type MultiCityPlannerInput,
@@ -1019,7 +1018,6 @@ export async function createRequestRoom(
     ? await sql()<{ id: string; name: string | null }[]>`
         SELECT id, name FROM profiles
         WHERE id = ${profileId}::uuid AND status = 'published'
-          AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
           AND updated_at <= now()
         LIMIT 1`
     : [];

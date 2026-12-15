@@ -3,7 +3,6 @@ import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 import { quietBody } from "./quiet";
 import { autoMessageEnabled, autoTextOverride, refreshAutoTexts } from "./auto-messages";
-import { FRESH_DAYS } from "@/lib/freshness";
 
 // Verified guest reviews. Only a guest whose request was closed by the agency
 // is invited (in the bot chat they sent the request from), so every review
@@ -196,7 +195,6 @@ export async function liveProfileOf(
   const [p] = await sql()<{ id: string; name: string }[]>`
     SELECT id::text, name FROM profiles
     WHERE id = ${lead.profile_id} AND status = 'published' AND NOT private
-      AND updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND updated_at <= now()
     LIMIT 1`;
   return p ? { id: p.id, name: p.name || lead.profile_name || "" } : null;
@@ -435,7 +433,6 @@ export async function listApproved(profileId?: string, limit = 30): Promise<Publ
         JOIN profiles p ON p.id = r.profile_id
         WHERE r.status = 'approved' AND r.profile_id = ${profileId}
           AND p.status = 'published' AND NOT p.private
-          AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
           AND p.updated_at <= now()
         ORDER BY created_at DESC LIMIT ${limit}`
     : await s<DBReview[]>`
@@ -444,7 +441,6 @@ export async function listApproved(profileId?: string, limit = 30): Promise<Publ
         WHERE r.status = 'approved'
           AND (r.profile_id IS NULL OR (
             p.status = 'published' AND NOT p.private
-            AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
             AND p.updated_at <= now()
           ))
         ORDER BY created_at DESC LIMIT ${limit}`;
@@ -472,7 +468,6 @@ export async function reviewSummary(quotes = 3): Promise<ReviewSummary> {
     WHERE r.status = 'approved'
       AND (r.profile_id IS NULL OR (
         p.status = 'published' AND NOT p.private
-        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
         AND p.updated_at <= now()
       ))`;
   if (!agg?.count) return EMPTY_SUMMARY;
@@ -482,7 +477,6 @@ export async function reviewSummary(quotes = 3): Promise<ReviewSummary> {
     WHERE r.status = 'approved' AND length(r.text) >= 20
       AND (r.profile_id IS NULL OR (
         p.status = 'published' AND NOT p.private
-        AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
         AND p.updated_at <= now()
       ))
     ORDER BY created_at DESC LIMIT ${quotes}`;

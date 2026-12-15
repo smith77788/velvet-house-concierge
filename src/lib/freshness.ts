@@ -12,13 +12,19 @@ export function daysSince(iso: string | null | undefined, now = Date.now()): num
   return Math.floor((now - t) / 86_400_000);
 }
 
-/** Strict server-side gate for actions that target a published profile. */
-export function isFreshProfile(updatedAt: string | null | undefined, now = Date.now()): boolean {
+/**
+ * Server-side check for actions that target a published profile: the profile
+ * must have a real, not future-dated update time. Age alone never hides a
+ * profile: a published profile stays public until a manager hides it, and
+ * FRESH_DAYS only decides how long the "updated N days ago" label is shown.
+ */
+export function hasPublicUpdateDate(
+  updatedAt: string | null | undefined,
+  now = Date.now(),
+): boolean {
   if (!updatedAt) return false;
   const timestamp = Date.parse(updatedAt);
-  return (
-    Number.isFinite(timestamp) && timestamp <= now && now - timestamp <= FRESH_DAYS * 86_400_000
-  );
+  return Number.isFinite(timestamp) && timestamp <= now;
 }
 
 export function freshnessLabel(

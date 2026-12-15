@@ -53,7 +53,7 @@ describe.skipIf(!BASE)("evening ready the day before (real DB)", () => {
       city_slug: "moscow",
       status: "published",
     });
-    await sql()`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${stale}`;
+    await sql()`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${stale}`;
     await fs.ensureForesightSchema();
     for (const id of [GUEST, OTHER])
       for (const day of ["2026-10-16", "2026-10-09"])

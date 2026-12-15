@@ -210,7 +210,7 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
     expect(reply.text).toContain("Нажмите «Повторить»");
 
     // A shared rebook link must fail closed when the remembered profile goes stale.
-    await s`UPDATE profiles SET updated_at = now() - interval '31 days' WHERE id = ${p.id}`;
+    await s`UPDATE profiles SET updated_at = now() + interval '1 day' WHERE id = ${p.id}`;
     const stale = await m.openInvite(inv.token, { id: 901, username: "dima_r" });
     expect(stale.status).toBe("opened");
     if (stale.status !== "opened") throw new Error("repeat invite unexpectedly closed");

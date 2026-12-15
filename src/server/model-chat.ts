@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { FRESH_DAYS } from "@/lib/freshness";
 import { dbAvailable, sql } from "./db";
 import { ensureListingSchema } from "./listings";
 import { adminIds, adminIdsWith, hasPerm } from "./telegram-auth";
@@ -371,7 +370,6 @@ export async function chatTarget(
     FROM profiles p LEFT JOIN partners pa ON pa.tg_user_id = p.owner_tg_id
     WHERE p.id = ${profileId}
       AND p.status = 'published'
-      AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
       AND p.updated_at <= now()`;
   if (!row) return { ok: false, reason: "missing" };
   if (!row.chat_enabled || row.blocked) return { ok: false, reason: "off" };

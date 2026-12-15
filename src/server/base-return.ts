@@ -7,7 +7,6 @@ import { ensureAnalyticsSchema } from "./analytics";
 import { escapeHtml, notifyAdmins } from "./inquiry";
 import { identitiesBlocked } from "./outreach-guard";
 import { webAppUrl } from "./webapp-url";
-import { FRESH_DAYS } from "@/lib/freshness";
 
 // «Именной ключ»: bringing back people from the agency's own base (phones and
 // @usernames) without ads and without breaking Telegram's rules.
@@ -681,7 +680,6 @@ export async function openInvite(
     const [l] = await s<{ profile_id: string | null; profile_name: string | null; city: string }[]>`
       SELECT (SELECT p.id FROM profiles p WHERE p.id = l.profile_id
           AND p.status = 'published' AND NOT p.private
-          AND p.updated_at > now() - ${FRESH_DAYS}::int * interval '1 day'
           AND p.updated_at <= now()) AS profile_id,
         l.profile_name, l.city
       FROM leads l
