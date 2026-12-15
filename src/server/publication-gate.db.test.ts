@@ -118,4 +118,25 @@ describe.skipIf(!BASE)("18+ and consent publication gate (real DB)", () => {
     expect((await status(id)).status).toBe("draft");
     expect(await catalogue()).not.toContain(id);
   });
+
+  it("confirms many held profiles at once and returns them to the catalogue", async () => {
+    const a = await publish("BulkA");
+    const b = await publish("BulkB");
+    const draft = await publish("BulkDraftKept");
+    await db.sql()`UPDATE profiles SET status = 'draft' WHERE id = ${draft}`;
+    expect(await status(a)).toEqual({ status: "draft", held: true });
+    const overview = await compliance.complianceOverview();
+    expect(overview.find((r) => r.profileId === a)?.onHold).toBe(true);
+    expect(overview.find((r) => r.profileId === draft)?.onHold).toBe(false);
+
+    expect(await compliance.confirmComplianceMany([a, b, a, draft], "passport", "Тест")).toBe(3);
+    expect(await status(a)).toEqual({ status: "published", held: false });
+    expect(await status(b)).toEqual({ status: "published", held: false });
+    // A profile the manager kept as a draft stays a draft.
+    expect((await status(draft)).status).toBe("draft");
+    const live = await catalogue();
+    expect(live).toContain(a);
+    expect(live).toContain(b);
+    expect(live).not.toContain(draft);
+  });
 });
