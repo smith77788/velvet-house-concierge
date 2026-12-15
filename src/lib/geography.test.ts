@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { CITIES, COUNTRIES, applyGeography, cityName, countryName, getCity } from "./cities";
+import {
+  CITIES,
+  COUNTRIES,
+  DEFAULT_CITY_IMAGE,
+  applyGeography,
+  cityImage,
+  cityName,
+  countryName,
+  getCity,
+} from "./cities";
 import {
   cityFromDraft,
   countryCode,
@@ -75,10 +84,54 @@ describe("owner geography", () => {
   });
 
   it("ignores broken stored data", () => {
-    expect(parseGeography("{oops")).toEqual({ countries: [], cities: [] });
+    expect(parseGeography("{oops")).toEqual({ countries: [], cities: [], covers: {} });
     expect(parseGeography(JSON.stringify({ cities: [{ slug: "BAD SLUG" }] }))).toEqual({
       countries: [],
       cities: [],
+      covers: {},
     });
+  });
+});
+
+describe("city covers", () => {
+  it("gives every built-in city its own illustration", () => {
+    for (const c of CITIES) expect(cityImage(c.slug)).toBe(`/cities/${c.slug}.svg`);
+  });
+
+  it("puts the owner's photo over the illustration, and back when it is removed", () => {
+    applyGeography({ countries: [], cities: [], covers: { moscow: "/uploads/a1.webp" } });
+    expect(cityImage("moscow")).toBe("/uploads/a1.webp");
+    expect(cityImage("dubai")).toBe("/cities/dubai.svg");
+    applyGeography({ countries: [], cities: [] });
+    expect(cityImage("moscow")).toBe("/cities/moscow.svg");
+  });
+
+  it("gives an owner's city the shared picture until a photo is uploaded", () => {
+    const city = cityFromDraft({ ru: "Стамбул", country: "RU" });
+    applyGeography({ countries: [], cities: [city] });
+    expect(cityImage(city.slug)).toBe(DEFAULT_CITY_IMAGE);
+    applyGeography({ countries: [], cities: [city], covers: { [city.slug]: "/uploads/b.webp" } });
+    expect(cityImage(city.slug)).toBe("/uploads/b.webp");
+  });
+
+  it("keeps good covers and drops broken ones when reading settings", () => {
+    const g = parseGeography(
+      JSON.stringify({
+        countries: [],
+        cities: [],
+        covers: {
+          moscow: "/uploads/x.webp",
+          dubai: "https://example.com/dubai.jpg",
+          sochi: "javascript:alert(1)",
+          kazan: "/uploads/../secret",
+          "Bad Slug": "/uploads/y.webp",
+        },
+      }),
+    );
+    expect(g.covers).toEqual({
+      moscow: "/uploads/x.webp",
+      dubai: "https://example.com/dubai.jpg",
+    });
+    expect(parseGeography(JSON.stringify({ countries: [], cities: [] })).covers).toEqual({});
   });
 });

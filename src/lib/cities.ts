@@ -19,7 +19,16 @@ export type City = {
   introRu: string;
   introEn: string;
   introAr: string;
+  /**
+   * Cover of the city card: the owner's photo from the admin panel, else the
+   * built-in illustration (public/cities/<slug>.svg), else the shared one.
+   */
+  image?: string;
 };
+
+/** Built-in city illustrations (scripts/city-art/generate.mjs). */
+export const DEFAULT_CITY_IMAGE = "/cities/default.svg";
+const builtinImage = (slug: string) => `/cities/${slug}.svg`;
 
 export type CountryNames = { ru: string; en: string; ar: string };
 
@@ -164,13 +173,17 @@ const BUILTIN_CITIES: City[] = [
   },
 ];
 
+for (const c of BUILTIN_CITIES) c.image = builtinImage(c.slug);
+
 /** Countries and cities the owner added in the admin panel (stored in settings). */
 export type GeographyExtra = {
   countries: Array<CountryNames & { code: Country }>;
   cities: City[];
+  /** The owner's cover photo per city slug, built-in cities included. */
+  covers?: Record<string, string>;
 };
 
-export const EMPTY_GEOGRAPHY: GeographyExtra = { countries: [], cities: [] };
+export const EMPTY_GEOGRAPHY: GeographyExtra = { countries: [], cities: [], covers: {} };
 
 // One shared copy per JS realm: the bot and the pages load separate copies of
 // this module on the server, and an owner's edit must reach both at once.
@@ -205,15 +218,20 @@ export function applyGeography(extra: GeographyExtra | null | undefined): void {
   });
   // Keep each country's cities together: built-in order, then new ones.
   const order = Object.keys(countries);
-  const merged = [...BUILTIN_CITIES, ...added].sort(
-    (a, b) => order.indexOf(a.country) - order.indexOf(b.country),
-  );
+  const covers = extra?.covers ?? {};
+  const merged = [...BUILTIN_CITIES, ...added]
+    .sort((a, b) => order.indexOf(a.country) - order.indexOf(b.country))
+    // Copies: the built-in entries keep their own illustration.
+    .map((c) => ({ ...c, image: covers[c.slug] || c.image || DEFAULT_CITY_IMAGE }));
   CITIES.splice(0, CITIES.length, ...merged);
   for (const key of Object.keys(COUNTRIES)) if (!(key in countries)) delete COUNTRIES[key];
   Object.assign(COUNTRIES, countries);
 }
 
 export const getCity = (slug: string): City | undefined => CITIES.find((c) => c.slug === slug);
+
+/** The picture of a city card: owner's photo, built-in illustration or the shared one. */
+export const cityImage = (slug: string): string => getCity(slug)?.image || DEFAULT_CITY_IMAGE;
 
 export const LANGUAGES = [
   "Русский",

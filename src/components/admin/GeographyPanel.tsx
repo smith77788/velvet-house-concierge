@@ -4,14 +4,25 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
-import { ChevronDown, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
-import { getCity, COUNTRIES } from "@/lib/cities";
+import {
+  ChevronDown,
+  ExternalLink,
+  ImagePlus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
+import { getCity, COUNTRIES, DEFAULT_CITY_IMAGE, isBuiltinCity } from "@/lib/cities";
+import { photoSrc } from "@/lib/image";
 import { cityFromDraft, defaultRuIn, geographyGroups } from "@/lib/geography";
 import {
   adminDeleteCity,
   adminDeleteCountry,
   adminRenameCountry,
   adminSaveCity,
+  adminSetCityCover,
 } from "@/lib/geography.server";
 import { confirmAction, getInitData, haptic } from "@/lib/telegram";
 import { errorText } from "@/lib/error-text";
@@ -331,7 +342,7 @@ export function GeographyPanel({ owner }: { owner: boolean }) {
     <div className="space-y-4">
       <Section
         title="Добавить город"
-        hint="Достаточно названия и страны. Город сразу появится в каталоге, на сайте, в Mini App и в боте."
+        hint="Достаточно названия и страны. Город сразу появится в каталоге, на сайте, в Mini App и в боте. Картинка слева от города в списке ниже — его обложка в блоке «Выберите город» на главной: нажмите на неё, чтобы загрузить своё фото города."
       >
         <CityForm />
       </Section>
@@ -427,7 +438,7 @@ export function GeographyPanel({ owner }: { owner: boolean }) {
                     </li>
                   ) : (
                     <li key={c.slug} className="flex items-center gap-3 py-2.5">
-                      <MapPin className="w-4 h-4 shrink-0 text-brand" aria-hidden="true" />
+                      <CityCover slug={c.slug} name={c.ru} image={c.image} />
                       <div className="min-w-0 flex-1">
                         <div className="text-[0.9375rem] text-ink truncate">{c.ru}</div>
                         <div className="text-[0.75rem] text-ink-muted">
@@ -485,6 +496,87 @@ export function GeographyPanel({ owner }: { owner: boolean }) {
             )}
           </section>
         ))
+      )}
+    </div>
+  );
+}
+
+/** Is this the built-in illustration (or the shared one), not the owner's photo? */
+const isIllustration = (slug: string, image: string) =>
+  image === DEFAULT_CITY_IMAGE || (isBuiltinCity(slug) && image === `/cities/${slug}.svg`);
+
+const readAsDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/**
+ * The picture on the city's card on the home page. Tap to upload the
+ * owner's photo of the city; the arrow puts the built-in illustration back.
+ */
+function CityCover({ slug, name, image }: { slug: string; name: string; image: string }) {
+  const refresh = useGeoRefresh();
+  const own = !isIllustration(slug, image);
+  const set = useMutation({
+    mutationFn: async (file: File | null) => {
+      if (file && file.size > 20 * 1024 * 1024) throw new Error("Фото больше 20 МБ");
+      const dataUrl = file ? await readAsDataUrl(file) : undefined;
+      return adminSetCityCover({ data: { initData: getInitData(), slug, dataUrl } });
+    },
+    onSuccess: (_r, file) => {
+      toast.success(file ? "Обложка города обновлена" : "Вернули фирменную иллюстрацию");
+      refresh();
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  return (
+    <div className="relative shrink-0">
+      <label
+        className={`block w-12 h-15 overflow-hidden rounded-lg border border-line cursor-pointer hover:border-gold-line ${
+          set.isPending ? "opacity-50 animate-pulse" : ""
+        }`}
+        title={`Обложка города «${name}» на главной: нажмите, чтобы загрузить своё фото`}
+      >
+        <img
+          src={photoSrc(image, 360)}
+          alt={`Обложка: ${name}`}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+        <span className="absolute bottom-0.5 end-0.5 grid place-items-center w-5 h-5 rounded-full bg-black/60 text-brand">
+          <ImagePlus className="w-3 h-3" aria-hidden="true" />
+        </span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="sr-only"
+          disabled={set.isPending}
+          aria-label={`Загрузить обложку города «${name}»`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) set.mutate(file);
+          }}
+        />
+      </label>
+      {own && (
+        <button
+          type="button"
+          className="absolute -top-1.5 -end-1.5 grid place-items-center w-5 h-5 rounded-full border border-line bg-card text-ink-muted hover:text-brand"
+          aria-label={`Вернуть иллюстрацию города «${name}»`}
+          title="Вернуть фирменную иллюстрацию"
+          disabled={set.isPending}
+          onClick={() =>
+            void confirmAction(`Убрать своё фото и вернуть иллюстрацию «${name}»?`).then(
+              (ok) => ok && set.mutate(null),
+            )
+          }
+        >
+          <RotateCcw className="w-3 h-3" />
+        </button>
       )}
     </div>
   );
