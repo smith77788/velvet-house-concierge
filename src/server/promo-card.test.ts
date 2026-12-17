@@ -33,17 +33,18 @@ describe("promo posters", () => {
     expect(PROMO_CARD_KEYS.length).toBeGreaterThanOrEqual(11);
   });
 
-  it("renders every poster as a real JPEG with the logo composited in", async () => {
-    if (OUT) await fs.mkdir(OUT, { recursive: true });
-    for (const key of PROMO_CARD_KEYS) {
-      const jpg = await promoCardJpeg(key);
-      expect(jpg, key).toBeInstanceOf(Buffer);
-      // JPEG magic bytes, and a size that can only mean a real raster (not an
-      // empty/stub buffer) — the logo composite alone is tens of KB.
-      expect(jpg![0], key).toBe(0xff);
-      expect(jpg![1], key).toBe(0xd8);
-      expect(jpg!.length, key).toBeGreaterThan(20_000);
-      if (OUT) await fs.writeFile(path.join(OUT, `${key}.jpg`), jpg!);
+  // Each renderer gets Vitest's unchanged per-test deadline. Run sequentially
+  // so the variants do not compete for sharp workers themselves.
+  it.each(PROMO_CARD_KEYS)("renders the %s poster as a real JPEG", async (key) => {
+    const jpg = await promoCardJpeg(key);
+    expect(jpg, key).toBeInstanceOf(Buffer);
+    // JPEG magic bytes and a lower size bound to reject placeholder buffers.
+    expect(jpg![0], key).toBe(0xff);
+    expect(jpg![1], key).toBe(0xd8);
+    expect(jpg!.length, key).toBeGreaterThan(20_000);
+    if (OUT) {
+      await fs.mkdir(OUT, { recursive: true });
+      await fs.writeFile(path.join(OUT, `${key}.jpg`), jpg!);
     }
   });
 
