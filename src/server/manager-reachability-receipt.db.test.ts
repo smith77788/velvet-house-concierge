@@ -134,7 +134,7 @@ describe.skipIf(!URL)("manager reply reachability receipts", () => {
     expect(provider).not.toHaveBeenCalled();
   });
 
-  it("returns a real locked-out receipt write's provider refusal before the budget", async () => {
+  it("keeps the provider refusal when a real receipt lock reaches the deadline", async () => {
     const { withGuestDeliveryBudget } = await import("@/bot/guest-delivery");
     const user = 3106;
     const clientId = await client(user);

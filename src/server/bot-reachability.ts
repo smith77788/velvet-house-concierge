@@ -112,6 +112,12 @@ export async function observeDeliveryFailure(
   return kind;
 }
 
+// Only a provider refusal whose OPTIONAL record is still in flight can
+// replace a deadline's generic error. It never extends admission or outlives
+// the original attempt as permission to send through another bot.
+const recordingRefusal = new WeakMap<AbortSignal, { error: unknown }>();
+export const pendingProviderRefusal = (admission: AbortSignal) => recordingRefusal.get(admission);
+
 export async function sendManagerReply<T>(
   botId: number,
   userId: number,
@@ -147,11 +153,14 @@ export async function sendManagerReply<T>(
     return result;
   } catch (e) {
     const kind: DeliveryFailure = deliveryFailureOf(e);
-    const record = observeDeliveryFailure(botId, userId, e, attemptStartedAt).catch(() => {});
-    // A definite refusal must not turn into an ambiguous timeout while
-    // optional reachability is being recorded for a deadline-bound reply.
-    if (admission) void record;
-    else await record;
+    const definitive = admission && !admission.aborted
+      && (kind === "blocked" || kind === "chat_not_found" || kind === "deactivated");
+    if (definitive) recordingRefusal.set(admission, { error: e });
+    try {
+      await observeDeliveryFailure(botId, userId, e, attemptStartedAt).catch(() => {});
+    } finally {
+      if (definitive) recordingRefusal.delete(admission);
+    }
     logReplyDelivery(botId, userId, route, true, kind, clientId);
     throw e;
   }
