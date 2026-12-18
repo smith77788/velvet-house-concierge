@@ -72,8 +72,8 @@ export async function botBlockedAt(userId: number, botId = primaryBotId()): Prom
     >`SELECT blocked_at FROM bot_chat_reachability
       WHERE bot_id = ${botId} AND tg_user_id = ${userId} AND state = 'blocked'`;
     return row?.blocked_at ?? null;
-  } catch (e) {
-    console.warn("[reachability] block lookup skipped:", (e as Error).message);
+  } catch {
+    console.warn("[reachability] block lookup skipped");
     return null;
   }
 }
