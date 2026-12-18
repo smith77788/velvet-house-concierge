@@ -146,12 +146,12 @@ export async function sendManagerReply<T>(
     logReplyDelivery(botId, userId, route, true, "delivered", clientId);
     return result;
   } catch (e) {
-    const kind: DeliveryFailure = await observeDeliveryFailure(
-      botId,
-      userId,
-      e,
-      attemptStartedAt,
-    ).catch(() => deliveryFailureOf(e));
+    const kind: DeliveryFailure = deliveryFailureOf(e);
+    const record = observeDeliveryFailure(botId, userId, e, attemptStartedAt).catch(() => {});
+    // A definite refusal must not turn into an ambiguous timeout while
+    // optional reachability is being recorded for a deadline-bound reply.
+    if (admission) void record;
+    else await record;
     logReplyDelivery(botId, userId, route, true, kind, clientId);
     throw e;
   }
