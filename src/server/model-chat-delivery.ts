@@ -159,8 +159,9 @@ export async function tgCall(
     noteBotSend(method, body.chat_id, json?.result);
     const id = json?.result?.message_id;
     return typeof id === "number" ? { message_id: id } : { message_id: 0 };
-  } catch (e) {
-    console.warn(`[model-chat] ${method} failed:`, (e as Error).message);
+  } catch {
+    // Transport error text may include the token-bearing URL or request body.
+    console.warn("[model-chat] Telegram Bot API transport failed");
     return null;
   }
 }
