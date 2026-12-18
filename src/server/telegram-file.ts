@@ -33,8 +33,8 @@ export async function downloadTelegramFileDetailed(url: string): Promise<Telegra
   let response: Response;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  } catch (e) {
-    console.error("[telegram-file] request failed:", e);
+  } catch {
+    console.error("[telegram-file] request failed");
     return { ok: false, reason: "network" };
   }
   try {
@@ -80,8 +80,8 @@ export async function downloadTelegramFileDetailed(url: string): Promise<Telegra
         total,
       ),
     };
-  } catch (e) {
-    console.error("[telegram-file] response read failed:", e);
+  } catch {
+    console.error("[telegram-file] response read failed");
     return { ok: false, reason: "read-failed" };
   }
 }
