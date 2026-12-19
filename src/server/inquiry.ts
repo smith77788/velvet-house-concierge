@@ -38,8 +38,8 @@ import {
   ConfirmedBotBlock,
   observeBotReachability,
   observeDeliveryFailure,
-  primaryBotId,
 } from "./bot-reachability";
+import { botIdFromToken } from "@/lib/bot-reachability";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -356,7 +356,10 @@ export function leadKeyboard(
 async function sendMessage(chatId: number, text: string, replyMarkup?: unknown): Promise<void> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN not set");
-  if (await botBlockedAt(chatId)) throw new ConfirmedBotBlock();
+  const botId = botIdFromToken(token);
+  if (await botBlockedAt(chatId, botId)) throw new ConfirmedBotBlock();
+  // A receipt belongs to the sending bot and cannot overwrite a newer inbound update.
+  const attemptStartedAt = new Date();
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -382,10 +385,17 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
       body?.parameters?.retry_after,
       body?.description,
     );
-    await observeDeliveryFailure(primaryBotId(), chatId, error).catch(() => {});
+    await observeDeliveryFailure(botId, chatId, error, attemptStartedAt).catch(() => {});
     throw error;
   }
-  await observeBotReachability(primaryBotId(), chatId, "active", "telegram-api").catch(() => {});
+  await observeBotReachability(
+    botId,
+    chatId,
+    "active",
+    "telegram-api",
+    new Date(),
+    attemptStartedAt,
+  ).catch(() => {});
   if (vanishTimerOf(chatId)) {
     const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
     noteBotSend("sendMessage", chatId, body?.result);
