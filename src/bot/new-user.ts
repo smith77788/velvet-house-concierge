@@ -1,7 +1,7 @@
 import { GrammyError, InlineKeyboard, type Bot, type Context } from "grammy";
 import { dbAvailable, getProfileById, sql } from "@/server/db";
 import { addTask, updateClient } from "@/server/crm";
-import { assignManager } from "@/server/crm-plus";
+import { claimUnassignedManager } from "@/server/crm-plus";
 import { clientBrief } from "@/server/dialogs";
 import { sendToGuest } from "@/server/guest-message";
 import { newBotUserKeyboard, PROFILE_START_RE, startSourceLabel } from "@/server/inquiry";
@@ -257,16 +257,30 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
   // The manager claims the client, so colleagues don't write to them twice.
   bot.callbackQuery(/^nu:take:([0-9a-f-]{36})$/, async (ctx) => {
     const clientId = (ctx.match as RegExpMatchArray)[1];
-    const c = await clientBrief(clientId).catch(() => null);
-    if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
-    if (c.manager_id && Number(c.manager_id) !== ctx.from.id) {
+    const who = whoOf(ctx.from);
+    let outcome;
+    try {
+      outcome = await claimUnassignedManager(clientId, ctx.from.id, who);
+    } catch {
+      console.warn("[new-user] manager claim not confirmed");
+      return ctx.answerCallbackQuery({
+        text: "Не удалось подтвердить назначение. Обновите карточку.",
+        show_alert: true,
+      });
+    }
+    if (outcome === "missing") return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    if (outcome === "unconfirmed")
+      return ctx.answerCallbackQuery({
+        text: "Не удалось подтвердить назначение. Обновите карточку.",
+      });
+    if (outcome === "other") {
       return ctx.answerCallbackQuery({
         text: "Этого клиента уже ведёт другой менеджер.",
         show_alert: true,
       });
     }
-    const who = whoOf(ctx.from);
-    if (!c.manager_id) await assignManager(clientId, ctx.from.id, who);
+    if (outcome === "mine")
+      return ctx.answerCallbackQuery({ text: "Клиент уже закреплён за вами." });
     await ctx.answerCallbackQuery({ text: "Клиент закреплён за вами." });
     if (!alreadyNoted(ctx, "🙋 Ведёт:")) await note(ctx, `🙋 Ведёт: ${who}`);
   });
