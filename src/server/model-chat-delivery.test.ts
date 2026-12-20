@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lastLinesWithin, sendFromApp } from "./model-chat-delivery";
+import { lastLinesWithin, sendFromApp, tgCall } from "./model-chat-delivery";
 
 import type { ModelChat } from "./model-chat";
 
@@ -42,6 +42,29 @@ describe("lastLinesWithin", () => {
   it("returns everything when it fits, and nothing for no lines", () => {
     expect(lastLinesWithin(["a", "b"], 3000)).toBe("a\nb");
     expect(lastLinesWithin([], 3000)).toBe("");
+  });
+});
+
+describe("Mini App Bot API diagnostics", () => {
+  it("reports a transport failure without logging request data", async () => {
+    vi.stubEnv("BOT_TOKEN", "synthetic-private-token");
+    const fetch = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          "Transport rejected https://api.telegram.org/botsynthetic-private-token/sendMessage; synthetic-private-chat-body",
+        ),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(
+      tgCall("sendMessage", { chat_id: 123, text: "synthetic-private-chat-body" }),
+    ).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).not.toContain("synthetic-private-token");
+    expect(logged).not.toContain("synthetic-private-chat-body");
   });
 });
 
