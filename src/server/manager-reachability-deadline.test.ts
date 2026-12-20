@@ -125,4 +125,37 @@ describe("manager reply provider acknowledgement", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(["persisted", "rejected"])(
+    "returns a proved Telegram refusal before optional storage is %s",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const started = deferred<void>();
+      const write = deferred<boolean>();
+      const refused = { error_code: 403, description: "Forbidden: bot was blocked by the user" };
+      try {
+        mock.sql.begin.mockImplementation(() => {
+          started.resolve(undefined);
+          return write.promise;
+        });
+        const send = vi.fn(async () => { throw refused; });
+        const reply = withGuestDeliveryBudget(
+          (admission) => sendManagerReply(123, 42, "test", "client", send, admission),
+          4000,
+          "reply",
+        );
+        const observed = reply.catch((error: unknown) => error);
+        await started.promise;
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await observed).toBe(refused);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(mock.sql.begin).toHaveBeenCalledTimes(1);
+      } finally {
+        if (outcome === "persisted") write.resolve(true);
+        else write.reject(new Error("fixture: optional store unavailable"));
+        await vi.advanceTimersByTimeAsync(0);
+        vi.useRealTimers();
+      }
+    },
+  );
 });

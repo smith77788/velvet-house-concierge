@@ -134,6 +134,39 @@ describe.skipIf(!URL)("manager reply reachability receipts", () => {
     expect(provider).not.toHaveBeenCalled();
   });
 
+  it("keeps the provider refusal when a real receipt lock reaches the deadline", async () => {
+    const { withGuestDeliveryBudget } = await import("@/bot/guest-delivery");
+    const user = 3106;
+    const clientId = await client(user);
+    const provider = vi.fn(async () => { throw refused; });
+    let release!: () => void;
+    let acquired!: () => void;
+    const locked = new Promise<void>((resolve) => { acquired = resolve; });
+    const unlock = new Promise<void>((resolve) => { release = resolve; });
+    const holder = db.sql().begin(async (tx) => {
+      // SHARE permits the reachability SELECT, not the receipt's INSERT/UPDATE.
+      await tx`LOCK TABLE bot_chat_reachability IN SHARE MODE`;
+      acquired();
+      await unlock;
+    });
+    await Promise.race([locked, holder]);
+    try {
+      const reply = withGuestDeliveryBudget(
+        (admission) => reach.sendManagerReply(123, user, "test", clientId, provider, admission),
+        500,
+        "test reply",
+      );
+      await expect(reply).rejects.toBe(refused);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(await reach.botBlockedAt(user, 123)).toBeNull();
+    } finally {
+      release();
+      await holder;
+    }
+    await vi.waitFor(async () => expect(await reach.botBlockedAt(user, 123)).not.toBeNull());
+    expect(await reach.botBlockedAt(user, 456)).toBeNull();
+  });
+
   it("still records a confirmed refusal if there is no newer evidence", async () => {
     const user = 3102;
     const clientId = await client(user);

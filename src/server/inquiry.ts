@@ -10,6 +10,7 @@ import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
 import { fixedWindowLimiter } from "@/lib/rate-limit";
+import { classifyDeliveryFailure } from "@/lib/bot-reachability";
 import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
@@ -38,8 +39,8 @@ import {
   ConfirmedBotBlock,
   observeBotReachability,
   observeDeliveryFailure,
-  primaryBotId,
 } from "./bot-reachability";
+import { botIdFromToken } from "@/lib/bot-reachability";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -352,11 +353,32 @@ export function leadKeyboard(
   return { inline_keyboard: [...(contact.length ? [contact] : []), ...personal, ...rows] };
 }
 
+const INQUIRY_REACHABILITY_WAIT_MS = 500;
+
+// Telegram already decided the outcome. The optional observation can finish
+// later, but its latency or failure must not delay the notification result.
+async function waitForInquiryReachability(write: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      write.catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, INQUIRY_REACHABILITY_WAIT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
 async function sendMessage(chatId: number, text: string, replyMarkup?: unknown): Promise<void> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN not set");
-  if (await botBlockedAt(chatId)) throw new ConfirmedBotBlock();
+  const botId = botIdFromToken(token);
+  if (await botBlockedAt(chatId, botId)) throw new ConfirmedBotBlock();
+  // A receipt belongs to the sending bot and cannot overwrite a newer inbound update.
+  const attemptStartedAt = new Date();
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -382,10 +404,14 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
       body?.parameters?.retry_after,
       body?.description,
     );
-    await observeDeliveryFailure(primaryBotId(), chatId, error).catch(() => {});
+    await waitForInquiryReachability(
+      observeDeliveryFailure(botId, chatId, error, attemptStartedAt),
+    );
     throw error;
   }
-  await observeBotReachability(primaryBotId(), chatId, "active", "telegram-api").catch(() => {});
+  await waitForInquiryReachability(
+    observeBotReachability(botId, chatId, "active", "telegram-api", new Date(), attemptStartedAt),
+  );
   if (vanishTimerOf(chatId)) {
     const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
     noteBotSend("sendMessage", chatId, body?.result);
@@ -405,6 +431,19 @@ export async function notifyAdmins(
   return (await notifyAdminsQueued(text, replyMarkup, perm)).sent;
 }
 
+// Raw delivery errors can contain recipient identifiers. Reuse the provider
+// classification without trusting fields from arbitrary thrown objects.
+function inquiryDeliveryCategory(error: unknown) {
+  if (error instanceof ConfirmedBotBlock) return "blocked";
+  if (error instanceof SendError) {
+    return classifyDeliveryFailure(
+      error.status,
+      typeof error.description === "string" ? error.description : "",
+    );
+  }
+  return "temporary";
+}
+
 /** Like notifyAdmins, also counting managers whose copy is queued for a retry. */
 export async function notifyAdminsQueued(
   text: string,
@@ -422,7 +461,7 @@ export async function notifyAdminsQueued(
   results.forEach((r, i) => {
     if (r.status === "fulfilled") return;
     const chatId = ids[i];
-    console.error("[inquiry]", (r.reason as Error).message);
+    console.error("[inquiry]", inquiryDeliveryCategory(r.reason));
     const scheduled = retryInBackground(
       () => sendMessage(chatId, text, replyMarkup),
       r.reason,
@@ -527,7 +566,7 @@ export async function notifyClient(
     await logBotMessage(chatId, text);
     return true;
   } catch (e) {
-    console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    console.warn("[inquiry] guest notification skipped:", inquiryDeliveryCategory(e));
     if (e instanceof ConfirmedBotBlock) {
       await logBotMessage(chatId, text, false);
       return false;
