@@ -431,6 +431,31 @@ export async function assignManager(
   await addEvent(clientId, "edit", `Ответственный: ${name ?? managerId}`, actor);
 }
 
+/** Claim from a new-client card without overwriting another manager. */
+export async function claimUnassignedManager(
+  clientId: string,
+  managerId: number,
+  actor: string,
+): Promise<"claimed" | "mine" | "other" | "missing" | "unconfirmed"> {
+  await ensureCrmSchema();
+  const [receipt] = await sql()`
+    WITH picked AS (
+      UPDATE clients SET manager_id = ${managerId}, updated_at = now()
+      WHERE id = ${clientId} AND manager_id IS NULL
+      RETURNING id
+    )
+    INSERT INTO client_events (client_id, kind, summary, actor)
+    SELECT id, 'edit', ${`Ответственный: ${actor}`.slice(0, 500)}, ${actor}
+    FROM picked RETURNING client_id`;
+  if (receipt) return "claimed";
+  // A fresh statement sees a concurrent winner after the row lock is released.
+  const [current] = await sql()<{ manager_id: number | string | null }[]>`
+    SELECT manager_id FROM clients WHERE id = ${clientId}`;
+  if (!current) return "missing";
+  if (current.manager_id === null) return "unconfirmed";
+  return Number(current.manager_id) === managerId ? "mine" : "other";
+}
+
 export async function managerName(managerId: number | null): Promise<string | null> {
   if (!managerId) return null;
   const [r] = await sql()<

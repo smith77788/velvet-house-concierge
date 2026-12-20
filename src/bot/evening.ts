@@ -583,31 +583,35 @@ export function registerEvening(
     );
     const lang = c.view.locale;
     const topic = c.view.topicId;
-    await ctx.api
+    const guestAccepted = await ctx.api
       .sendMessage(
         c.view.tgUserId,
         T[lang].confirmed(esc(askLine(c.view.ask, lang)), esc(c.name)),
         { parse_mode: "HTML", ...(topic ? { message_thread_id: topic } : {}) },
       )
-      .catch(() => {});
+      .then(() => true, () => false);
     if (topic)
       await ctx.api
         .editForumTopic(c.view.tgUserId, topic, {
           name: `✅ ${topicName(c.view.ask, lang)}`.slice(0, 128),
         })
         .catch(() => {});
-    if (c.modelTgId)
-      await ctx.api
-        .sendMessage(
-          c.modelTgId,
-          `✅ Вечер подтверждён: ${esc(askLineRu(c.view.ask))}. Менеджер пришлёт детали.`,
-          { parse_mode: "HTML" },
-        )
-        .catch(() => {});
+    const modelAccepted = c.modelTgId
+      ? await ctx.api
+          .sendMessage(
+            c.modelTgId,
+            `✅ Вечер подтверждён: ${esc(askLineRu(c.view.ask))}. Менеджер пришлёт детали.`,
+            { parse_mode: "HTML" },
+          )
+          .then(() => true, () => false)
+      : null;
     const msg = ctx.callbackQuery.message;
     const base = msg && "text" in msg ? (msg.text ?? "") : "";
+    const receipt = (accepted: boolean | null) =>
+      accepted === null ? "не отправляли" : accepted ? "Telegram принял" : "не подтверждено";
+    const delivery = `Уведомления: гость — ${receipt(guestAccepted)}; модель — ${receipt(modelAccepted)}.`;
     await ctx
-      .editMessageText(`${esc(base)}\n\n✅ Подтвердил ${esc(who)}`, { parse_mode: "HTML" })
+      .editMessageText(`${esc(base)}\n\n✅ Подтвердил ${esc(who)}\n${delivery}`, { parse_mode: "HTML" })
       .catch(() => {});
   });
 }

@@ -391,13 +391,28 @@ export const RELAY_TROUBLE = {
 } as const;
 
 type ApiTask = () => Promise<void>;
+type RelayDeliveryLabel =
+  | "progress update"
+  | "manager reply notice"
+  | "guest relay"
+  | "guest acknowledgement"
+  | "smart search feedback"
+  | "guest choice"
+  | "guest edit"
+  | "take notice";
+
+function queuedDeliveryFailure(error: unknown): string {
+  if (error instanceof QueueClosedError) return "queue_closed";
+  if (error instanceof QueueFullError) return "queue_full";
+  return relayFailureCategory(error);
+}
 
 /**
  * Queue a Telegram side effect. A transient API failure is retried by the
  * existing bounded retry scheduler, while the update handler stays free to
  * acknowledge new Telegram updates immediately.
  */
-function enqueueDelivery(label: string, task: ApiTask): void {
+function enqueueDelivery(label: RelayDeliveryLabel, task: ApiTask): void {
   const run = (): Promise<void> =>
     relayDelivery.enqueue(task).catch((error) => {
       if (error instanceof QueueClosedError) {
@@ -406,12 +421,14 @@ function enqueueDelivery(label: string, task: ApiTask): void {
       }
       const firstError = asSendError(error);
       const scheduled = retryInBackground(run, firstError, (last) =>
-        console.error(`[relay] ${label} delivery abandoned:`, last),
+        console.error(`[relay] ${label} delivery abandoned:`, queuedDeliveryFailure(last)),
       );
       if (!scheduled) throw firstError;
     });
   logRelayMetrics("delivery-enqueue");
-  void run().catch((error) => console.error(`[relay] ${label} delivery failed:`, error));
+  void run().catch((error) =>
+    console.error(`[relay] ${label} delivery failed:`, queuedDeliveryFailure(error)),
+  );
 }
 
 /** Stop accepting relay work, then drain accepted work before DB shutdown. */
@@ -577,7 +594,7 @@ function notifyOtherManagers(
 ): void {
   for (const id of adminIdsWith("leads")) {
     if (id === fromId) continue;
-    enqueueDelivery(`manager reply notice ${id}`, async () => {
+    enqueueDelivery("manager reply notice", async () => {
       await withTimeout(
         api.sendMessage(
           id,
@@ -837,7 +854,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         const inline = m.text ? `${header}\n\n${esc(m.text)}` : "";
         let headId: number | null = null;
         let copyId: number | null = null;
-        enqueueDelivery(`guest relay ${adminId}`, async () => {
+        enqueueDelivery("guest relay", async () => {
           if (m.text && inline.length <= MAX_TEXT) {
             if (!headId) {
               const sent = await withTimeout<any>(
@@ -1012,7 +1029,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       "<i>Клиент нажал кнопку под вашим ответом. Подтвердите детали.</i>";
     const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief.direct_allowed_at);
     for (const adminId of adminIdsWith("leads")) {
-      enqueueDelivery(`guest choice ${adminId}`, async () => {
+      enqueueDelivery("guest choice", async () => {
         const sent = await withTimeout<any>(
           ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
           TELEGRAM_CALL_TIMEOUT_MS,
@@ -1065,7 +1082,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
     for (const adminId of adminIdsWith("leads")) {
       let sentId: number | null = null;
-      enqueueDelivery(`guest edit ${adminId}`, async () => {
+      enqueueDelivery("guest edit", async () => {
         if (!sentId) {
           const sent = await withTimeout<any>(
             ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
@@ -1336,7 +1353,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const name = c.display_name || "без имени";
     for (const id of adminIdsWith("leads")) {
       if (id === ctx.from.id) continue;
-      enqueueDelivery(`take notice ${id}`, async () => {
+      enqueueDelivery("take notice", async () => {
         await withTimeout(
           ctx.api.sendMessage(id, `🙋 ${esc(who)} взял(а) клиента <b>${esc(name)}</b>.`, {
             parse_mode: "HTML",
