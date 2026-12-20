@@ -353,6 +353,24 @@ export function leadKeyboard(
   return { inline_keyboard: [...(contact.length ? [contact] : []), ...personal, ...rows] };
 }
 
+const INQUIRY_REACHABILITY_WAIT_MS = 500;
+
+// Telegram already decided the outcome. The optional observation can finish
+// later, but its latency or failure must not delay the notification result.
+async function waitForInquiryReachability(write: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      write.catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, INQUIRY_REACHABILITY_WAIT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
 async function sendMessage(chatId: number, text: string, replyMarkup?: unknown): Promise<void> {
   const token = process.env.BOT_TOKEN?.trim();
@@ -386,17 +404,14 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
       body?.parameters?.retry_after,
       body?.description,
     );
-    await observeDeliveryFailure(botId, chatId, error, attemptStartedAt).catch(() => {});
+    await waitForInquiryReachability(
+      observeDeliveryFailure(botId, chatId, error, attemptStartedAt),
+    );
     throw error;
   }
-  await observeBotReachability(
-    botId,
-    chatId,
-    "active",
-    "telegram-api",
-    new Date(),
-    attemptStartedAt,
-  ).catch(() => {});
+  await waitForInquiryReachability(
+    observeBotReachability(botId, chatId, "active", "telegram-api", new Date(), attemptStartedAt),
+  );
   if (vanishTimerOf(chatId)) {
     const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
     noteBotSend("sendMessage", chatId, body?.result);

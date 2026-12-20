@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   adminIdsWith: vi.fn(),
   retryInBackground: vi.fn(),
   observe: vi.fn(),
+  observeActive: vi.fn(),
 }));
 
 vi.mock("./dialogs", () => ({ logBotMessage: mocks.archived }));
@@ -21,7 +22,7 @@ vi.mock("./bot-reachability", async (load) => ({
   ...(await load<typeof import("./bot-reachability")>()),
   botBlockedAt: mocks.blockedAt,
   observeDeliveryFailure: mocks.observe,
-  observeBotReachability: async () => {},
+  observeBotReachability: mocks.observeActive,
 }));
 
 import { notifyAdminsQueued, notifyClient } from "./inquiry";
@@ -41,6 +42,7 @@ describe("direct inquiry notification logs", () => {
     mocks.archived.mockResolvedValue(undefined);
     mocks.blockedAt.mockResolvedValue(null);
     mocks.observe.mockResolvedValue(undefined);
+    mocks.observeActive.mockResolvedValue(undefined);
     mocks.retryInBackground.mockImplementation(
       (_send, error) => error instanceof SendError && (error.status ?? 0) >= 500,
     );
@@ -92,6 +94,50 @@ describe("direct inquiry notification logs", () => {
       "temporary",
     );
   });
+
+  it.each([
+    [200, { sent: 1, queued: 0 }],
+    [403, { sent: 0, queued: 0 }],
+  ] as const)(
+    "returns HTTP %s outcome when the optional reachability store stalls",
+    async (status, expected) => {
+      vi.useFakeTimers();
+      let start!: () => void;
+      let finish!: () => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      const write = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const store = status === 200 ? mocks.observeActive : mocks.observe;
+      store.mockImplementationOnce(() => {
+        start();
+        return write;
+      });
+      fetchMock.mockImplementation(async () =>
+        Response.json(
+          status === 200 ? { ok: true } : { description: "Forbidden: bot was blocked by the user" },
+          { status },
+        ),
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const pending = notifyAdminsQueued(secretText);
+        const receipt = vi.fn();
+        void pending.then(receipt);
+        await started;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(receipt).toHaveBeenCalledExactlyOnceWith(expected);
+        expect(store).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each([
     [400, "chat_not_found", 0],
