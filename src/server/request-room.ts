@@ -858,8 +858,8 @@ function holdIsActive(state: RequestRoomAvailabilityHoldState): boolean {
 
 async function releaseAvailabilityReservations(ids: string[]): Promise<void> {
   for (const id of ids) {
-    await releaseAvailabilityReservation(id).catch((error) =>
-      console.error("[request-room] availability reservation release failed:", error),
+    await releaseAvailabilityReservation(id).catch(() =>
+      console.error("[request-room] availability reservation release failed:"),
     );
   }
 }
