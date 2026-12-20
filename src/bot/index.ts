@@ -133,7 +133,8 @@ import { newUserContext, registerNewUserActions } from "./new-user";
 import { notifyAudienceEvent } from "@/server/audience-alerts";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
-import { leadGuestBlockedAt } from "@/server/guest-reach";
+import { leadGuestBlockedAt, leadGuestBlockObservation } from "@/server/guest-reach";
+import { recheckLeadBlockCard } from "./lead-block-card";
 import { registerRelay, startTaskReminders } from "./relay";
 import { addPrimaryWebApp, APP_BUTTON, ensurePinnedAppCard } from "./app-entry";
 import { buildRequestReceipt } from "@/server/request-receipt";
@@ -1315,22 +1316,20 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   // «Ответить от бота» and when the mark goes away.
   bot.callbackQuery(/^lead:blk:([0-9a-f-]{36})$/, async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
-    const at = await leadGuestBlockedAt(ctx.match[1], ctx.me.id);
-    await ctx.answerCallbackQuery({
-      text: at
-        ? guestBlockedAlert(at)
-        : "Подтверждённой блокировки этого бота нет. Кнопки ответа восстановлены.",
-      show_alert: true,
-    });
-    if (!at) {
-      const lead = await getLeadById(ctx.match[1]);
-      if (lead)
-        await ctx
-          .editMessageReplyMarkup({
-            reply_markup: leadKeyboard(lead.id, lead.status, clientChatUrl(lead)),
-          })
-          .catch(() => {});
-    }
+    const id = ctx.match[1];
+    const text = await recheckLeadBlockCard(
+      () => leadGuestBlockObservation(id, ctx.me.id),
+      async () => {
+        const lead = await getLeadById(id);
+        if (!lead) return false;
+        await ctx.editMessageReplyMarkup({
+          reply_markup: leadKeyboard(lead.id, lead.status, clientChatUrl(lead), !!lead.tg_user_id),
+        });
+        return true;
+      },
+      guestBlockedAlert,
+    );
+    await ctx.answerCallbackQuery({ text, show_alert: true });
   });
 
   // Lead status buttons attached to every new-inquiry notification.
