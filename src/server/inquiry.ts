@@ -10,6 +10,7 @@ import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
 import { fixedWindowLimiter } from "@/lib/rate-limit";
+import { classifyDeliveryFailure } from "@/lib/bot-reachability";
 import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
@@ -405,6 +406,19 @@ export async function notifyAdmins(
   return (await notifyAdminsQueued(text, replyMarkup, perm)).sent;
 }
 
+// Raw delivery errors can contain recipient identifiers. Reuse the provider
+// classification without trusting fields from arbitrary thrown objects.
+function inquiryDeliveryCategory(error: unknown) {
+  if (error instanceof ConfirmedBotBlock) return "blocked";
+  if (error instanceof SendError) {
+    return classifyDeliveryFailure(
+      error.status,
+      typeof error.description === "string" ? error.description : "",
+    );
+  }
+  return "temporary";
+}
+
 /** Like notifyAdmins, also counting managers whose copy is queued for a retry. */
 export async function notifyAdminsQueued(
   text: string,
@@ -422,7 +436,7 @@ export async function notifyAdminsQueued(
   results.forEach((r, i) => {
     if (r.status === "fulfilled") return;
     const chatId = ids[i];
-    console.error("[inquiry]", (r.reason as Error).message);
+    console.error("[inquiry]", inquiryDeliveryCategory(r.reason));
     const scheduled = retryInBackground(
       () => sendMessage(chatId, text, replyMarkup),
       r.reason,
@@ -527,7 +541,7 @@ export async function notifyClient(
     await logBotMessage(chatId, text);
     return true;
   } catch (e) {
-    console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    console.warn("[inquiry] guest notification skipped:", inquiryDeliveryCategory(e));
     if (e instanceof ConfirmedBotBlock) {
       await logBotMessage(chatId, text, false);
       return false;
