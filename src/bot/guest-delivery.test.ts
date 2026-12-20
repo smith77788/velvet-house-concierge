@@ -6,11 +6,13 @@ const mocks = vi.hoisted(() => ({
   otherActiveBots: vi.fn(async () => [2, 3]),
   failures: new Map<number, unknown>(),
   audit: vi.fn(),
+  pendingRefusal: vi.fn<() => { error: unknown } | undefined>(),
 }));
 
 vi.mock("@/server/bot-reachability", () => ({
   otherActiveBots: mocks.otherActiveBots,
   logReplyDelivery: mocks.audit,
+  pendingProviderRefusal: mocks.pendingRefusal,
   sendManagerReply: async (
     bot: number,
     _guest: number,
@@ -47,6 +49,7 @@ describe("manager reply alternate acknowledgement", () => {
     mocks.otherActiveBots.mockReset().mockResolvedValue([2, 3]);
     mocks.failures.clear();
     mocks.audit.mockClear();
+    mocks.pendingRefusal.mockReset();
   });
 
   it.each([
@@ -106,6 +109,33 @@ describe("manager reply alternate acknowledgement", () => {
       expect(mocks.audit).not.toHaveBeenCalled();
     } finally {
       finishLookup?.([]);
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves a known refusal without opening fallback after the deadline", async () => {
+    vi.useFakeTimers();
+    let finish!: (error: unknown) => void;
+    try {
+      const result = withGuestDeliveryBudget(
+        (admission) => deliverToGuest(
+          { id: 1, api: {} as Api }, 42, "operator-fixture", "request-fixture",
+          () => () => new Promise<never>((_, reject) => { finish = reject; }),
+          admission,
+        ),
+        4000,
+        "reply",
+      );
+      mocks.pendingRefusal.mockReturnValue({ error: blocked });
+      const refusal = expect(result).rejects.toBe(blocked);
+      await vi.advanceTimersByTimeAsync(4000);
+      await refusal;
+      finish(blocked);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.attempted).toEqual([1]);
+      expect(mocks.otherActiveBots).not.toHaveBeenCalled();
+    } finally {
+      finish?.(blocked);
       vi.useRealTimers();
     }
   });
