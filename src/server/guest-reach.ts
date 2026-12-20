@@ -5,12 +5,12 @@ import { ensureBotReachability, primaryBotId } from "./bot-reachability";
 // Only a confirmed block of the relevant bot may suppress replies or alerts.
 // The old shared clients.bot_blocked_at is intentionally not consulted.
 
-/** When the guest behind this request blocked the bot, or null when they can be reached. */
-export async function leadGuestBlockedAt(
+/** Date for a confirmed block, null for no recorded block, undefined if unreadable. */
+export async function leadGuestBlockObservation(
   leadId: string,
   botId = primaryBotId(),
-): Promise<Date | null> {
-  if (!dbAvailable()) return null;
+): Promise<Date | null | undefined> {
+  if (!dbAvailable() || !botId) return undefined;
   try {
     await ensureCrmSchema();
     await ensureBotReachability();
@@ -23,8 +23,16 @@ export async function leadGuestBlockedAt(
       LIMIT 1`;
     return row?.at ?? null;
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** Legacy delivery admission is fail-open when the observation is unreadable. */
+export async function leadGuestBlockedAt(
+  leadId: string,
+  botId = primaryBotId(),
+): Promise<Date | null> {
+  return (await leadGuestBlockObservation(leadId, botId)) ?? null;
 }
 
 /** When this client blocked the bot, or null. */

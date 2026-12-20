@@ -1,6 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
 import { addDays, todayKey } from "@/lib/calendar";
+
+vi.mock("./availability-integrity", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./availability-integrity")>();
+  return { ...actual, releaseAvailabilityReservation: vi.fn(actual.releaseAvailabilityReservation) };
+});
 
 /** A calendar day `n` days from today, so future-dated holds never go stale. */
 const ahead = (n: number) => addDays(todayKey(), n);
@@ -413,6 +418,39 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
     );
     expect(replay.replayed).toBe(true);
     expect(replay.room.availabilityHold?.id).toBe(held.room.availabilityHold?.id);
+  });
+
+  it("omits raw reservation release errors and still releases the remaining hold legs", async () => {
+    const prepared = await preparedMultiCityRoom(514, "hold-log", ahead(41));
+    const manager = { id: 950, role: "manager" as const };
+    const held = await rooms.createRequestRoomAvailabilityHold(
+      prepared.room.id,
+      manager,
+      5,
+      prepared.room.version,
+      "hold-log-manager-1",
+    );
+    const availability = await import("./availability-integrity");
+    const release = vi.mocked(availability.releaseAvailabilityReservation);
+    const fixture = Object.assign(new Error("synthetic reservation failure"), {
+      detail: "synthetic private database detail",
+    });
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    release.mockClear().mockRejectedValueOnce(fixture);
+    try {
+      const result = await rooms.releaseRequestRoomAvailabilityHold(
+        prepared.room.id,
+        manager,
+        held.room.version,
+        "hold-log-release-1",
+      );
+      expect(result).toMatchObject({ room: { availabilityHold: { state: "released" } } });
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(logs.mock.calls).toEqual([["[request-room] availability reservation release failed:"]]);
+    } finally {
+      release.mockReset();
+      logs.mockRestore();
+    }
   });
 
   it("releases a hold when the itinerary changes and rejects the stale commitment", async () => {
