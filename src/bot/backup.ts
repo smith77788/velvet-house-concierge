@@ -18,6 +18,7 @@ import { recordBotError } from "./status";
 
 /** One manual run at a time, and not more often than this. */
 const COOLDOWN_MS = 2 * 60 * 1000;
+const PROGRESS_REPLY_TIMEOUT_MS = 5_000;
 let lastRun = 0;
 let running = false;
 
@@ -60,12 +61,30 @@ export async function backupNow(ctx: Context): Promise<void> {
     return;
   }
   running = true;
+  const progress = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await ctx.reply("💾 Запрашиваю резервную копию базы…");
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Не получено подтверждение стартового сообщения резервной копии"));
+        progress.abort();
+      }, PROGRESS_REPLY_TIMEOUT_MS);
+    });
+    // Stop waiting even if the transport ignores the signal. A late reply
+    // cannot admit a backup; this command does not retry the notification.
+    // grammY's Node declarations use the AbortSignal polyfill, but its
+    // runtime accepts either signal through the same event methods.
+    const signal = progress.signal as unknown as Parameters<Context["reply"]>[2];
+    await Promise.race([
+      ctx.reply("💾 Запрашиваю резервную копию базы…", undefined, signal),
+      timeout,
+    ]);
   } catch (error) {
     // No backup has started. Allow a deliberate retry, not an automatic send.
     running = false;
     throw error;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
   lastRun = Date.now();
   // In the background: the bot handles one update at a time, and a dump plus

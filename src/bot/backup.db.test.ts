@@ -162,7 +162,11 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
     try {
       const request = backupNow(failedContext);
       const observedRejection = expect(request).rejects.toThrow("synthetic reply failed");
-      expect(reply).toHaveBeenCalledWith("💾 Запрашиваю резервную копию базы…");
+      expect(reply).toHaveBeenCalledWith(
+        "💾 Запрашиваю резервную копию базы…",
+        undefined,
+        expect.any(AbortSignal),
+      );
       await pressOnly(OWNER);
       expect(lastText()).toContain("пару минут");
       expect(uploads).toHaveLength(before);
@@ -179,4 +183,63 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(["late success", "late rejection"] as const)(
+    "abandons an unconfirmed progress reply before starting any backup: %s",
+    async (outcome) => {
+      const { backupNow, backupSettled } = await import("./backup");
+      const previous = backupSettled();
+      const before = uploads.length;
+      const countReceipts = async () => {
+        const [table] = await sql()<
+          { present: boolean }[]
+        >`SELECT to_regclass('backup_log') IS NOT NULL AS present`;
+        if (!table.present) return 0;
+        const [count] = await sql()<{ n: number }[]>`SELECT count(*)::int AS n FROM backup_log`;
+        return count.n;
+      };
+      const initialReceipts = await countReceipts();
+      let resolveReply!: (value: unknown) => void;
+      let rejectReply!: (error: Error) => void;
+      const progress = new Promise((resolve, reject) => {
+        resolveReply = resolve;
+        rejectReply = reject;
+      });
+      const reply = vi.fn((_text: string, _opts?: unknown, _signal?: AbortSignal) => progress);
+      let expired: unknown;
+      const attemptTime = Date.now() + (outcome === "late success" ? 120 : 240) * 60_000;
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      vi.setSystemTime(attemptTime);
+      reject = "";
+      const ctx = { from: { id: OWNER }, reply } as unknown as import("grammy").Context;
+      const waited = backupNow(ctx).catch((error) => {
+        expired = error;
+      });
+      try {
+        expect(reply.mock.calls[0]?.[0]).toBe("💾 Запрашиваю резервную копию базы…");
+        expect(backupSettled()).toBe(previous);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(expired).toEqual(
+          new Error("Не получено подтверждение стартового сообщения резервной копии"),
+        );
+        expect(reply.mock.calls[0]?.[2]?.aborted).toBe(true);
+        expect(backupSettled()).toBe(previous);
+        vi.useRealTimers();
+        if (outcome === "late success") resolveReply({ message_id: 1 });
+        else rejectReply(new Error("synthetic late rejection"));
+        await waited;
+        expect(backupSettled()).toBe(previous);
+        expect(uploads).toHaveLength(before);
+        expect(await countReceipts()).toBe(initialReceipts);
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(attemptTime + 5_000);
+        await press(OWNER);
+        expect(uploads).toHaveLength(before + 1);
+      } finally {
+        rejectReply(new Error("synthetic cleanup"));
+        await waited;
+        vi.useRealTimers();
+      }
+    },
+  );
 });
