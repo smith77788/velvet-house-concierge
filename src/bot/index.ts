@@ -650,10 +650,12 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   registerBotApi(deliveryBotId, bot.api, () => (bot.isInited() ? bot.botInfo.username : undefined));
   bot.api.config.use(
     deliveryStatus({
-      onBlocked: (id) => observeBotReachability(deliveryBotId, id, "blocked", "telegram-api"),
-      onActive: (id) => observeBotReachability(deliveryBotId, id, "active", "telegram-api"),
-      onUnavailable: (id, state) =>
-        observeBotReachability(deliveryBotId, id, state, "telegram-api"),
+      onBlocked: (id, startedAt) =>
+        observeBotReachability(deliveryBotId, id, "blocked", "telegram-api", new Date(), startedAt),
+      onActive: (id, startedAt) =>
+        observeBotReachability(deliveryBotId, id, "active", "telegram-api", new Date(), startedAt),
+      onUnavailable: (id, state, startedAt) =>
+        observeBotReachability(deliveryBotId, id, state, "telegram-api", new Date(), startedAt),
     }),
   );
   // Telegram retries are claimed before any handler can create a side effect.
