@@ -235,14 +235,15 @@ export async function sendToAdmins(
         out.sent++;
         continue;
       }
-      // Telegram says why (e.g. "chat not found"): keep it for the alert.
-      const why = await res
-        .json()
-        .then((j: { description?: string }) => j?.description)
-        .catch(() => undefined);
-      out.failed.push(`${chatId}: HTTP ${res.status}${why ? ` (${why})` : ""}`);
-    } catch (e) {
-      out.failed.push(`${chatId}: ${(e as Error).message}`);
+      // Keep a recognized fixed diagnostic, never copy the upstream description.
+      const receipt: { description?: unknown } | null = await res.json().catch(() => null);
+      const missingChat =
+        res.status === 400 && receipt?.description === "Bad Request: chat not found";
+      out.failed.push(
+        `${chatId}: HTTP ${res.status}${missingChat ? " (Bad Request: chat not found)" : ""}`,
+      );
+    } catch {
+      out.failed.push(`${chatId}: приём файла не подтверждён`);
     }
   }
   return out;
