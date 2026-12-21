@@ -670,7 +670,12 @@ export async function trackTelegram(
         // erase a block with the same timestamp.
         kind === "bot_write_allowed",
       );
-      if (kind === "bot_write_allowed" && !observed) return inserted || firstBotStart;
+      // The CRM timeline must not claim a reachability change the state store rejected.
+      if (
+        !observed &&
+        (kind === "bot_blocked" || kind === "bot_unblocked" || kind === "bot_write_allowed")
+      )
+        return inserted || firstBotStart;
     }
     const summary = opts.summary ?? EVENT_SUMMARY[kind];
     const gap = THROTTLE_HOURS[kind];
