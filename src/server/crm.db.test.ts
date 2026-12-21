@@ -358,4 +358,23 @@ describe.skipIf(!url)("client base on Postgres", () => {
     vi.unstubAllGlobals();
     expect((await dialogs.clientForRelay(1, 4242))?.id).toBe(id);
   });
+  it("exports the same manager-scoped clients as the CRM list", async () => {
+    const mine = await crm.upsertTelegramClient(
+      { id: 7401, first_name: "ExportFixture Own" },
+      "бот",
+    );
+    const other = await crm.upsertTelegramClient(
+      { id: 7402, first_name: "ExportFixture Other" },
+      "бот",
+    );
+    await db.sql()`UPDATE clients SET manager_id = CASE WHEN id = ${mine} THEN 77401 ELSE 77402 END
+      WHERE id IN (${mine}, ${other})`;
+    const filter = { q: "ExportFixture", managerId: 77401 };
+    expect((await crm.listClients(filter)).rows.map((r) => r.id)).toEqual([mine]);
+    expect((await crm.clientsMatching(filter)).map((r) => r.id)).toEqual([mine]);
+    expect((await crm.exportClients(filter)).rows.map((r) => r[0])).toEqual([mine]);
+    expect((await crm.clientsMatching({ q: "ExportFixture" })).map((r) => r.id).sort()).toEqual(
+      [mine, other].sort(),
+    );
+  });
 });

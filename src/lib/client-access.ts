@@ -34,3 +34,40 @@ export function clientAccess(c: {
   if (c.bot_started_at) return "active";
   return "never";
 }
+
+// Operator-facing view only. Never use these labels to authorize delivery.
+export const OPERATOR_CLIENT_ACCESS = [
+  ...CLIENT_ACCESS,
+  "unconfirmed",
+  "deactivated",
+  "chat_not_found",
+] as const;
+export type OperatorClientAccess = (typeof OPERATOR_CLIENT_ACCESS)[number];
+export type PrimaryBotEvidence =
+  "active" | "blocked" | "chat_not_found" | "deactivated" | "agency_banned" | "no_link" | "unknown";
+
+export const OPERATOR_ACCESS_LABEL: Record<OperatorClientAccess, string> = {
+  ...ACCESS_LABEL,
+  active: "Связь подтверждалась",
+  never: "Нет привязки Telegram",
+  unconfirmed: "Связь не подтверждена",
+  deactivated: "Аккаунт деактивирован",
+  chat_not_found: "Чат недоступен",
+};
+
+export const OPERATOR_ACCESS_ICON: Record<OperatorClientAccess, string> = {
+  ...ACCESS_ICON,
+  unconfirmed: "○",
+  deactivated: "–",
+  chat_not_found: "–",
+};
+
+export const ACCESS_BY_EVIDENCE: Record<PrimaryBotEvidence, OperatorClientAccess> = {
+  active: "active",
+  blocked: "bot_blocked",
+  chat_not_found: "chat_not_found",
+  deactivated: "deactivated",
+  agency_banned: "banned",
+  no_link: "never",
+  unknown: "unconfirmed",
+};

@@ -7,11 +7,11 @@ import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
 import { ProfileName } from "./admin-links";
 import {
-  ACCESS_ICON,
-  ACCESS_LABEL,
-  CLIENT_ACCESS,
-  clientAccess,
-  type ClientAccess,
+  ACCESS_BY_EVIDENCE,
+  OPERATOR_ACCESS_ICON,
+  OPERATOR_ACCESS_LABEL,
+  OPERATOR_CLIENT_ACCESS,
+  type OperatorClientAccess,
 } from "@/lib/client-access";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -129,7 +129,7 @@ const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "paid", label: "Платили", filter: { paid: "paid", sort: "paid" } },
   { key: "member", label: "Доступ активен", filter: { paid: "member" } },
   { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
-  { key: "access-active", label: "● Активные", filter: { access: "active" } },
+  { key: "access-active", label: "● Связь подтверждалась", filter: { access: "active" } },
   { key: "access-banned", label: "⛔ Забанены", filter: { access: "banned" } },
   { key: "bot-blocked", label: "🚫 Заблокировали бота", filter: { access: "bot_blocked" } },
 ];
@@ -424,7 +424,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
 
       <DuplicatePairs onOpen={(id) => setOpened(id)} />
 
-      {panel === "export" && <ExportPanel filter={filter} count={total} />}
+      {panel === "export" && <ExportPanel filter={filter} scope={quick} />}
       {panel === "import" && <ImportPanel />}
       {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
 
@@ -891,30 +891,24 @@ function ClientListItem({
   );
 }
 
-const ACCESS_CLS: Record<ClientAccess, string> = {
+const ACCESS_CLS: Record<OperatorClientAccess, string> = {
   active: "text-emerald-400 border-emerald-400/40",
   banned: "text-rose-400 border-rose-400/50 bg-rose-400/10",
   bot_blocked: "text-rose-300 border-rose-300/40",
   never: "text-ivory/50 border-ivory/20",
+  unconfirmed: "text-ivory/50 border-ivory/20",
+  deactivated: "text-ivory/50 border-ivory/20",
+  chat_not_found: "text-ivory/50 border-ivory/20",
 };
 
-/** Активен / Забанен / Заблокировал бота / Не запускал бота, on every row. */
 function AccessBadge({ c }: { c: ClientRow }) {
-  const a = clientAccess(c);
-  const title =
-    a === "bot_blocked" && c.bot_blocked_at
-      ? `Заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
-      : a === "banned"
-        ? "Доступ закрыт: бот, приложение и сайт его не обслуживают"
-        : a === "never"
-          ? "Пришёл с сайта или из приложения, бота не открывал"
-          : "Получает сообщения бота";
+  const a = ACCESS_BY_EVIDENCE[c.botReachability ?? "unknown"];
   return (
     <span
       className={`inline-flex items-center gap-1 px-1.5 rounded-full border font-medium ${ACCESS_CLS[a]}`}
-      title={title}
+      title={`Основной бот: ${OPERATOR_ACCESS_LABEL[a]}`}
     >
-      {ACCESS_ICON[a]} {ACCESS_LABEL[a]}
+      {OPERATOR_ACCESS_ICON[a]} {OPERATOR_ACCESS_LABEL[a]}
     </span>
   );
 }
@@ -1047,27 +1041,45 @@ function download(base64: string, fileName: string, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
+function ExportPanel({
+  filter,
+  scope,
+}: {
+  filter: CrmFilter;
+  scope: string;
+}) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
-  // Export by status: everyone (as filtered) or one of the four statuses.
-  const [access, setAccess] = useState<ClientAccess | "">(filter.access ?? "");
+  // An explicit status (including all) belongs to this quick view only.
+  const [selection, setSelection] = useState<{
+    scope: string;
+    override?: OperatorClientAccess | "";
+  }>({ scope });
+  if (selection.scope !== scope) setSelection({ scope });
+  const access = (selection.scope === scope ? selection.override : undefined) ?? filter.access ?? "";
   const base = { ...filter, access: undefined, limit: 1, offset: 0 };
   const counts = useQuery({
     queryKey: ["crm-access-counts", base],
     queryFn: async () => {
       const entries = await Promise.all(
-        CLIENT_ACCESS.map(async (a) => {
+        OPERATOR_CLIENT_ACCESS.map(async (a) => {
           const r = await crmList({
             data: { initData: initData(), filter: { ...base, access: a } },
           });
-          return [a, r?.total ?? 0] as const;
+          const total = r?.total;
+          if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
+            throw new Error("Не удалось подтвердить количество клиентов");
+          }
+          return [a, total] as const;
         }),
       );
-      return Object.fromEntries(entries) as Record<ClientAccess, number>;
+      return Object.fromEntries(entries) as Record<OperatorClientAccess, number>;
     },
     staleTime: 30_000,
   });
-  const total = counts.data ? CLIENT_ACCESS.reduce((t, a) => t + counts.data![a], 0) : count;
+  const byAccess = counts.isError ? undefined : counts.data;
+  const total = byAccess ? OPERATOR_CLIENT_ACCESS.reduce((t, a) => t + byAccess[a], 0) : undefined;
+  // The visible list may have a different status filter than this export.
+  const exportCount = (access ? byAccess?.[access] : total) ?? (counts.isError ? "недоступно" : "…");
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
@@ -1092,20 +1104,20 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
         Выгрузятся клиенты по текущему поиску и фильтрам
-        {access ? ` со статусом «${ACCESS_LABEL[access]}»` : ""}:{" "}
-        <b className="text-ivory">{access ? (counts.data?.[access] ?? "…") : total}</b>. Все поля
+        {access ? ` со статусом «${OPERATOR_ACCESS_LABEL[access]}»` : ""}:{" "}
+        <b className="text-ivory" aria-live="polite">{exportCount}</b>. Все поля
         карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {(["", ...CLIENT_ACCESS] as const).map((a) => (
+        {(["", ...OPERATOR_CLIENT_ACCESS] as const).map((a) => (
           <button
             key={a || "all"}
-            onClick={() => setAccess(a)}
+            onClick={() => setSelection({ scope, override: a })}
             className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
-            {a ? `${ACCESS_ICON[a]} ${ACCESS_LABEL[a]}` : "Все статусы"}
-            {counts.data && (
-              <span className="ml-1 text-ivory/50">{a ? counts.data[a] : total}</span>
+            {a ? `${OPERATOR_ACCESS_ICON[a]} ${OPERATOR_ACCESS_LABEL[a]}` : "Все статусы"}
+            {byAccess && (
+              <span className="ml-1 text-ivory/50">{a ? byAccess[a] : total}</span>
             )}
           </button>
         ))}
@@ -1433,6 +1445,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+const cardBotLabel: Record<NonNullable<ClientCard["botReachability"]>, string> = {
+  active: "По последней проверке бот мог писать",
+  blocked: "Telegram подтвердил блокировку этого бота",
+  chat_not_found: "Telegram не нашёл чат с этим ботом",
+  deactivated: "Telegram сообщил, что аккаунт деактивирован",
+  agency_banned: "Доступ закрыт агентством",
+  no_link: "Telegram не привязан к карточке",
+  unknown: "Доступность не подтверждена",
+};
+
 function Overview({
   card,
   onChanged,
@@ -1592,13 +1614,7 @@ function Overview({
                 : `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
               : "нет"}
           </Row>
-          <Row label="Бот">
-            {c.bot_blocked_at
-              ? `🚫 заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
-              : c.bot_started_at
-                ? `● активен, запущен ${when(c.bot_started_at)}`
-                : "не запускал: бот не может написать первым"}
-          </Row>
+          <Row label="Бот">{cardBotLabel[card.botReachability ?? "unknown"]}</Row>
           <Row label="Открытий приложения">{c.app_opens}</Row>
           <Row label="Сохранённых анкет">{c.favorites.length}</Row>
           <Row label="Уведомления">
