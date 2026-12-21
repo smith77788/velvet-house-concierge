@@ -173,8 +173,12 @@ export type DuplicateHint = {
   last_seen_at: string;
 };
 
+type CardBotReachability =
+  "active" | "blocked" | "chat_not_found" | "deactivated" | "agency_banned" | "no_link" | "unknown";
+
 export type ClientCard = {
   client: ClientRow;
+  botReachability?: CardBotReachability;
   tasks: ClientTask[];
   duplicates: DuplicateHint[];
   messages: ClientMessage[];
@@ -1162,11 +1166,34 @@ export async function clientRowById(id: string): Promise<ClientRow | null> {
   return c ?? null;
 }
 
-export async function getClientCard(id: string): Promise<ClientCard | null> {
+/** Display evidence only. Do not use these labels to admit or route delivery. */
+async function cardBotReachability(client: ClientRow): Promise<CardBotReachability> {
+  if (client.status === "blocked") return "agency_banned";
+  if (client.tg_user_id == null) return "no_link";
+  try {
+    const { primaryBotId, ensureBotReachability } = await import("./bot-reachability");
+    const bot = primaryBotId();
+    if (bot == null) return "unknown";
+    await ensureBotReachability();
+    const [row] = await sql()<{ state: "active" | "blocked" | "chat_not_found" | "deactivated" }[]>`
+      SELECT r.state FROM bot_chat_reachability r
+      JOIN clients c ON c.id = ${client.id} AND c.tg_user_id = r.tg_user_id
+      WHERE r.bot_id = ${bot} AND r.tg_user_id = ${client.tg_user_id}`;
+    return row?.state ?? "unknown";
+  } catch {
+    // An unavailable optional lookup does not make the card or chat unavailable.
+    return "unknown";
+  }
+}
+
+export async function getClientCard(
+  id: string,
+  options?: { primaryBotStatus?: boolean },
+): Promise<ClientCard | null> {
   const [client] = await selectClients({ limit: 1 }, { id });
   if (!client) return null;
   const s = sql();
-  const [messages, leads, notes, events, payments] = await Promise.all([
+  const [messages, leads, notes, events, payments, botReachability] = await Promise.all([
     s<ClientMessage[]>`SELECT id::text, direction, text, media, author, delivered, created_at
       FROM client_messages WHERE client_id = ${id} ORDER BY created_at DESC LIMIT 1000`,
     s<DBLead[]>`SELECT * FROM leads WHERE client_id = ${id} ORDER BY created_at DESC LIMIT 500`,
@@ -1177,6 +1204,7 @@ export async function getClientCard(id: string): Promise<ClientCard | null> {
       ClientEvent[]
     >`SELECT id::text, kind, summary, actor, created_at FROM client_events WHERE client_id = ${id} ORDER BY created_at DESC LIMIT 500`,
     paymentsOf(client.tg_user_id ? Number(client.tg_user_id) : null),
+    options?.primaryBotStatus ? cardBotReachability(client) : undefined,
   ]);
   const tasks = await s<ClientTask[]>`
     SELECT id, text, due_at, author, assignee_id, done_at,
@@ -1186,6 +1214,7 @@ export async function getClientCard(id: string): Promise<ClientCard | null> {
   const duplicates = await findDuplicates(client);
   return {
     client,
+    ...(botReachability === undefined ? {} : { botReachability }),
     tasks,
     duplicates,
     messages: messages.reverse(),
