@@ -21,14 +21,15 @@ vi.mock("@/server/crm", () => ({
   DEFAULT_TEMPLATES: [],
   TEMPLATES_KEY: "templates",
   clientsMatching: vi.fn(),
+  countClientAccess: vi.fn(),
   exportClients: vi.fn(),
   listClients: vi.fn(),
   audit: vi.fn(),
 }));
 
-import { crmExport, crmList } from "./crm.server";
+import { crmExport, crmExportAccessCounts, crmList } from "./crm.server";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
-import { clientsMatching, exportClients, listClients } from "@/server/crm";
+import { clientsMatching, countClientAccess, exportClients, listClients } from "@/server/crm";
 
 describe("CRM exports respect the current manager filter", () => {
   beforeEach(() => {
@@ -74,6 +75,36 @@ describe("CRM exports respect the current manager filter", () => {
     ).rejects.toThrow("no owner");
     expect(clientsMatching).not.toHaveBeenCalled();
     expect(exportClients).not.toHaveBeenCalled();
+  });
+});
+
+describe("grouped export counts", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(requireOwner).mockReturnValue({ id: 777, first_name: "Synthetic owner" });
+  });
+
+  it("reads only the signed owner’s Mine scope, not a supplied manager id", async () => {
+    const filter = { mine: true, managerId: 888, tag: "synthetic", bot: "blocked" } as const;
+    await crmExportAccessCounts({ data: { initData: "signed", filter } });
+    expect(requireOwner).toHaveBeenCalledExactlyOnceWith("signed");
+    expect(countClientAccess).toHaveBeenCalledExactlyOnceWith({
+      tag: "synthetic",
+      bot: "blocked",
+      managerId: 777,
+    });
+    expect(listClients).not.toHaveBeenCalled();
+    expect(exportClients).not.toHaveBeenCalled();
+  });
+
+  it("denies before ever reading counts for a nonowner", async () => {
+    vi.mocked(requireOwner).mockImplementation(() => {
+      throw new Error("no owner");
+    });
+    await expect(
+      crmExportAccessCounts({ data: { initData: "viewer", filter: {} } }),
+    ).rejects.toThrow("no owner");
+    expect(countClientAccess).not.toHaveBeenCalled();
   });
 });
 

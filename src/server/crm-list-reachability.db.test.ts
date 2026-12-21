@@ -59,6 +59,30 @@ describe.skipIf(!url)("operator CRM list and export use the configured bot evide
     expect(evidence).toEqual(
       Object.fromEntries(fixture.filter((row) => row[6] === 41).map((row) => [row[0], row[7]])),
     );
+    const counts = await crm.countClientAccess({ ...scope, limit: 1, offset: 25 });
+    expect(counts).toEqual({
+      total: modern.total,
+      byAccess: {
+        active: 1,
+        banned: 1,
+        bot_blocked: 1,
+        never: 1,
+        unconfirmed: 1,
+        deactivated: 1,
+        chat_not_found: 1,
+      },
+    });
+    for (const [access, count] of Object.entries(counts.byAccess)) {
+      expect(
+        (await crm.exportClients({ ...scope, access: access as keyof typeof counts.byAccess }, opt))
+          .rows,
+      ).toHaveLength(count);
+    }
+    const one = await crm.countClientAccess({ ...scope, q: "verified-block", bot: "blocked" });
+    expect(one.total).toBe(1);
+    expect(one.byAccess.bot_blocked).toBe(1);
+    expect(Object.values(one.byAccess).filter((x) => x !== 0)).toEqual([1]);
+    expect((await crm.countClientAccess({ ...scope, q: "other-manager" })).total).toBe(0);
     const legacy = await crm.listClients({ ...scope, access: "bot_blocked" });
     expect(legacy.rows.map((row) => row.display_name).sort()).toEqual([
       "mirror-only",
@@ -92,6 +116,26 @@ describe.skipIf(!url)("operator CRM list and export use the configured bot evide
     expect(
       (await crm.listClients({ ...scope, access: "unconfirmed" }, opt)).rows.map((row) => row.id),
     ).toEqual([ids.get("mirror-only")]);
+    // Update both statuses in the same commit. Each grouped answer must see
+    // one complete snapshot, never one old and one new group.
+    await Promise.all([
+      (async () => {
+        for (let i = 0; i < 12; i++) {
+          await s`UPDATE bot_chat_reachability
+            SET state = CASE WHEN (tg_user_id = 97005) = ${i % 2 === 0}
+              THEN 'active' ELSE 'blocked' END
+            WHERE bot_id = 123 AND tg_user_id IN (97005, 97006)`;
+        }
+      })(),
+      (async () => {
+        for (let i = 0; i < 12; i++) {
+          const counts = await crm.countClientAccess(scope);
+          expect(counts.total).toBe(7);
+          expect(counts.byAccess.active).toBe(1);
+          expect(counts.byAccess.bot_blocked).toBe(1);
+        }
+      })(),
+    ]);
     // The optional evidence lookup can disappear after cached initialization;
     // never fall back to the legacy mark in that case.
     await s`ALTER TABLE bot_chat_reachability RENAME TO fixture_reachability_missing`;
@@ -110,6 +154,14 @@ describe.skipIf(!url)("operator CRM list and export use the configured bot evide
       expect((await crm.listClients(known, opt)).total).toBe(0);
       expect((await crm.listClients({ ...scope, access: "unconfirmed" }, opt)).total).toBe(5);
       expect((await crm.listClients(known)).total).toBe(2);
+      const fallbackCounts = await crm.countClientAccess(scope);
+      expect(fallbackCounts.total).toBe(7);
+      expect(fallbackCounts.byAccess).toMatchObject({
+        unconfirmed: 5,
+        banned: 1,
+        never: 1,
+        bot_blocked: 0,
+      });
     } finally {
       await s`ALTER TABLE fixture_reachability_missing RENAME TO bot_chat_reachability`;
     }

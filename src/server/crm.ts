@@ -2,6 +2,7 @@ import {
   ACCESS_LABEL,
   ACCESS_BY_EVIDENCE,
   OPERATOR_ACCESS_LABEL,
+  OPERATOR_CLIENT_ACCESS,
   CLIENT_ACCESS,
   clientAccess,
   type ClientAccess,
@@ -920,6 +921,10 @@ async function selectClients(
   options?: OperatorEvidenceOptions,
 ): Promise<(ClientRow & { total_count: number })[]> {
   if (!options?.primaryBotStatus) return selectClientsWithEvidence(f, only);
+  return withPrimaryBotEvidence((primaryBot) => selectClientsWithEvidence(f, only, primaryBot));
+}
+
+async function withPrimaryBotEvidence<T>(select: (bot: number | null) => Promise<T>): Promise<T> {
   let primaryBot: number | null = null;
   try {
     const { primaryBotId, ensureBotReachability } = await import("./bot-reachability");
@@ -929,20 +934,20 @@ async function selectClients(
     primaryBot = null;
   }
   try {
-    return await selectClientsWithEvidence(f, only, primaryBot);
+    return await select(primaryBot);
   } catch (error) {
     // Optional table missing/denied after initialization: never fall back to stale legacy labels.
     const code = (error as { code?: string } | null)?.code;
     if (primaryBot == null || (code !== "42P01" && code !== "42501")) throw error;
-    return await selectClientsWithEvidence(f, only, null);
+    return await select(null);
   }
 }
 
-async function selectClientsWithEvidence(
+async function clientSelectionScope(
   f: ClientFilter,
   only?: { id?: string; tgUserId?: number },
   primaryBot?: number | null,
-): Promise<(ClientRow & { total_count: number })[]> {
+) {
   await ensureCrmSchema();
   const s = sql();
   const club = await hasClubTables();
@@ -1069,6 +1074,58 @@ async function selectClientsWithEvidence(
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
 
+  const fromWhere = s`
+    FROM clients c
+    ${
+      primaryBot == null
+        ? s``
+        : s`LEFT JOIN bot_chat_reachability br
+      ON br.bot_id = ${primaryBot} AND br.tg_user_id = c.tg_user_id`
+    }
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
+             COUNT(*) FILTER (WHERE status = 'new') AS fresh,
+             MAX(created_at) AS last_at,
+             MIN(created_at) FILTER (WHERE status <> 'closed') AS first_open_at
+      FROM leads WHERE client_id = c.id
+    ) l ON true
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE direction = 'in' AND read_at IS NULL) AS unread,
+             MAX(created_at) AS last_at
+      FROM client_messages WHERE client_id = c.id
+    ) mm ON true
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS open, MIN(due_at) AS next_due
+      FROM client_tasks WHERE client_id = c.id AND done_at IS NULL
+    ) tk ON true
+    ${
+      club
+        ? s`LEFT JOIN LATERAL (
+              SELECT SUM(stars) AS stars FROM club_payments
+              WHERE tg_user_id = c.tg_user_id AND status = 'paid'
+            ) p ON true
+            LEFT JOIN LATERAL (
+              SELECT MAX(expires_at) AS expires_at FROM club_access
+              WHERE tg_user_id = c.tg_user_id
+            ) m ON true`
+        : s``
+    }
+    WHERE ${where}
+  `;
+  return { s, club, evidence, prioritySql, fromWhere };
+}
+
+async function selectClientsWithEvidence(
+  f: ClientFilter,
+  only?: { id?: string; tgUserId?: number },
+  primaryBot?: number | null,
+): Promise<(ClientRow & { total_count: number })[]> {
+  const { s, club, evidence, prioritySql, fromWhere } = await clientSelectionScope(
+    f,
+    only,
+    primaryBot,
+  );
   const order =
     f.sort === "priority"
       ? s`CASE ${prioritySql} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
@@ -1137,45 +1194,34 @@ async function selectClientsWithEvidence(
             END < now()
         ELSE false END AS sla_overdue,
       COUNT(*) OVER()::int AS total_count
-    FROM clients c
-    ${
-      primaryBot == null
-        ? s``
-        : s`LEFT JOIN bot_chat_reachability br
-      ON br.bot_id = ${primaryBot} AND br.tg_user_id = c.tg_user_id`
-    }
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
-             COUNT(*) FILTER (WHERE status = 'new') AS fresh,
-             MAX(created_at) AS last_at,
-             MIN(created_at) FILTER (WHERE status <> 'closed') AS first_open_at
-      FROM leads WHERE client_id = c.id
-    ) l ON true
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*) AS total,
-             COUNT(*) FILTER (WHERE direction = 'in' AND read_at IS NULL) AS unread,
-             MAX(created_at) AS last_at
-      FROM client_messages WHERE client_id = c.id
-    ) mm ON true
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*) AS open, MIN(due_at) AS next_due
-      FROM client_tasks WHERE client_id = c.id AND done_at IS NULL
-    ) tk ON true
-    ${
-      club
-        ? s`LEFT JOIN LATERAL (
-              SELECT SUM(stars) AS stars FROM club_payments
-              WHERE tg_user_id = c.tg_user_id AND status = 'paid'
-            ) p ON true
-            LEFT JOIN LATERAL (
-              SELECT MAX(expires_at) AS expires_at FROM club_access
-              WHERE tg_user_id = c.tg_user_id
-            ) m ON true`
-        : s``
-    }
-    WHERE ${where}
+    ${fromWhere}
     ORDER BY ${order}
     LIMIT ${limit} OFFSET ${offset}`;
+}
+
+export async function countClientAccess(
+  f: ClientFilter,
+): Promise<{ byAccess: Record<OperatorClientAccess, number>; total: number }> {
+  return withPrimaryBotEvidence(async (primaryBot) => {
+    const { s, evidence, fromWhere } = await clientSelectionScope(
+      { ...f, access: undefined },
+      undefined,
+      primaryBot,
+    );
+    const rows = await s<{ kind: PrimaryBotEvidence; count: number }[]>`
+      SELECT ${evidence} AS kind, COUNT(*)::int AS count ${fromWhere}
+      GROUP BY 1`;
+    const byAccess = Object.fromEntries(OPERATOR_CLIENT_ACCESS.map((key) => [key, 0])) as Record<
+      OperatorClientAccess,
+      number
+    >;
+    let total = 0;
+    for (const row of rows) {
+      byAccess[ACCESS_BY_EVIDENCE[row.kind]] = row.count;
+      total += row.count;
+    }
+    return { byAccess, total };
+  });
 }
 
 export async function listClients(
