@@ -104,4 +104,24 @@ describe("backup delivery", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res).toEqual({ sent: 1, failed: ["22: HTTP 400 (Bad Request: chat not found)"] });
   });
+  it("does not put upstream response or exception text into the backup report", async () => {
+    vi.stubEnv("BOT_TOKEN", "1:x");
+    vi.stubEnv("ADMIN_IDS", "11, 22");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          '{"ok":false,"description":"Bad Request: chat not found synthetic-hidden-response"}',
+          { status: 400 },
+        ),
+      )
+      .mockRejectedValueOnce(new Error("synthetic-hidden-transport"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sendToAdmins(Buffer.from("x"), "f.vhb", "caption")).resolves.toEqual({
+      sent: 0,
+      failed: ["11: HTTP 400", "22: приём файла не подтверждён"],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
