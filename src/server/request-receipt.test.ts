@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { answerTimingLine, receiptAbout, requestReceipt } from "./request-receipt";
+import { describe, expect, it, vi } from "vitest";
+import { CRM_SETTING_KEYS, crmSettings, loadCrmSettings } from "./crm-plus";
+import {
+  answerTimingLine,
+  buildRequestReceipt,
+  receiptAbout,
+  requestReceipt,
+} from "./request-receipt";
+
+vi.mock("./crm-plus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./crm-plus")>()),
+  loadCrmSettings: vi.fn(),
+}));
 
 const APP = "https://app.example.com";
 
@@ -73,5 +84,36 @@ describe("answer timing line", () => {
     expect(
       answerTimingLine("en", { offHours: true, opensAt: "10", slaMinutes: 15, moscow: true }),
     ).toContain("10:00");
+  });
+});
+
+it("does not quote an invalid opening minute", () => {
+  expect(answerTimingLine("ru", { offHours: true, opensAt: "08:77" })).toContain(
+    "в начале рабочего дня",
+  );
+});
+
+describe("the Telegram receipt uses configured working hours", () => {
+  it.each([
+    ["ru", "10:30 – 22:00", "10:30"],
+    ["en", "18:45-04:00", "18:45"],
+    ["ar", "9:15-22", "09:15"],
+  ])("preserves opening minutes for %s, %s", async (locale, hours, opensAt) => {
+    const clock = vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-20T05:00:00Z"));
+    const settings = vi.mocked(loadCrmSettings);
+    settings.mockResolvedValue(crmSettings({ [CRM_SETTING_KEYS.hours]: hours }));
+    try {
+      const receipt = await buildRequestReceipt("received", { locale, method: "telegram" });
+      expect(receipt.text).toContain(opensAt);
+      expect(receipt.text).not.toContain(opensAt.replace(/:\d{2}$/, ":00"));
+      vi.setSystemTime(new Date(`2026-12-20T${opensAt}:00+03:00`));
+      const atOpening = await buildRequestReceipt("received", { locale, method: "telegram" });
+      expect(atOpening.text).toContain("15");
+      expect(atOpening.text).not.toContain(opensAt);
+    } finally {
+      settings.mockReset();
+      clock.useRealTimers();
+    }
   });
 });
