@@ -275,6 +275,9 @@ export const crmExport = createServerFn({ method: "POST" })
     }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
       const admin = requireOwner(data.initData);
       needDb();
+      // Like crmList, resolve the UI's "mine" against the signed identity.
+      const { mine, ...filters } = data.filter;
+      const filter = mine ? { ...filters, managerId: admin.id } : filters;
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `clients-${stamp}.${data.format}`;
       let table: { rows: unknown[] };
@@ -282,12 +285,12 @@ export const crmExport = createServerFn({ method: "POST" })
       let mime: string;
       if (data.format === "vcf") {
         const { toVcf } = await import("@/server/smart-contacts");
-        const list = await clientsMatching(data.filter);
+        const list = await clientsMatching(filter);
         table = { rows: list };
         bytes = new TextEncoder().encode(toVcf(list));
         mime = "text/vcard;charset=utf-8";
       } else {
-        const t = await exportClients(data.filter);
+        const t = await exportClients(filter);
         table = t;
         mime =
           data.format === "xlsx"
