@@ -12,6 +12,16 @@ describe("concierge working hours", () => {
     expect(parseHours("10-10")).toBeNull();
   });
 
+  it.each(["08:75-22", "08-22:75", "24:00-04", "25-04", "00-24:01"])(
+    "rejects malformed clock components: %s",
+    (hours) => expect(parseHours(hours)).toBeNull(),
+  );
+
+  it("keeps an explicit 24:00 closing boundary", () => {
+    expect(parseHours("00-24:00")).toEqual({ from: 0, to: 1440 });
+    expect(conciergeStatus("00-24:00", 3, at("2026-10-23T20:59:00Z")).open).toBe(true);
+  });
+
   it("is honest about night hours in Moscow", () => {
     // 13:00 and 03:00 Moscow time.
     expect(conciergeStatus("10:00 – 22:00", 3, at("2026-10-23T10:00:00Z"))).toEqual({ open: true });

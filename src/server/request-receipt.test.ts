@@ -96,6 +96,7 @@ it("does not quote an invalid opening minute", () => {
 describe("the Telegram receipt uses configured working hours", () => {
   it.each([
     ["ru", "10:30 – 22:00", "10:30"],
+    ["ru", "10:30 — 22:00", "10:30"],
     ["en", "18:45-04:00", "18:45"],
     ["ar", "9:15-22", "09:15"],
   ])("preserves opening minutes for %s, %s", async (locale, hours, opensAt) => {
