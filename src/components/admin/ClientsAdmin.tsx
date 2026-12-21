@@ -424,7 +424,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
 
       <DuplicatePairs onOpen={(id) => setOpened(id)} />
 
-      {panel === "export" && <ExportPanel filter={filter} count={total} scope={quick} />}
+      {panel === "export" && <ExportPanel filter={filter} scope={quick} />}
       {panel === "import" && <ImportPanel />}
       {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
 
@@ -1043,11 +1043,9 @@ function download(base64: string, fileName: string, mime: string) {
 
 function ExportPanel({
   filter,
-  count,
   scope,
 }: {
   filter: CrmFilter;
-  count: number;
   scope: string;
 }) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
@@ -1067,16 +1065,21 @@ function ExportPanel({
           const r = await crmList({
             data: { initData: initData(), filter: { ...base, access: a } },
           });
-          return [a, r?.total ?? 0] as const;
+          const total = r?.total;
+          if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
+            throw new Error("Не удалось подтвердить количество клиентов");
+          }
+          return [a, total] as const;
         }),
       );
       return Object.fromEntries(entries) as Record<OperatorClientAccess, number>;
     },
     staleTime: 30_000,
   });
-  const total = counts.data
-    ? OPERATOR_CLIENT_ACCESS.reduce((t, a) => t + counts.data![a], 0)
-    : count;
+  const byAccess = counts.isError ? undefined : counts.data;
+  const total = byAccess ? OPERATOR_CLIENT_ACCESS.reduce((t, a) => t + byAccess[a], 0) : undefined;
+  // The visible list may have a different status filter than this export.
+  const exportCount = (access ? byAccess?.[access] : total) ?? (counts.isError ? "недоступно" : "…");
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
@@ -1102,7 +1105,7 @@ function ExportPanel({
       <div className="text-[12px] text-ivory/70">
         Выгрузятся клиенты по текущему поиску и фильтрам
         {access ? ` со статусом «${OPERATOR_ACCESS_LABEL[access]}»` : ""}:{" "}
-        <b className="text-ivory">{access ? (counts.data?.[access] ?? "…") : total}</b>. Все поля
+        <b className="text-ivory" aria-live="polite">{exportCount}</b>. Все поля
         карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
       </div>
       <div className="flex flex-wrap gap-1.5">
@@ -1113,8 +1116,8 @@ function ExportPanel({
             className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
             {a ? `${OPERATOR_ACCESS_ICON[a]} ${OPERATOR_ACCESS_LABEL[a]}` : "Все статусы"}
-            {counts.data && (
-              <span className="ml-1 text-ivory/50">{a ? counts.data[a] : total}</span>
+            {byAccess && (
+              <span className="ml-1 text-ivory/50">{a ? byAccess[a] : total}</span>
             )}
           </button>
         ))}
