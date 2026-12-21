@@ -424,7 +424,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
 
       <DuplicatePairs onOpen={(id) => setOpened(id)} />
 
-      {panel === "export" && <ExportPanel filter={filter} count={total} />}
+      {panel === "export" && <ExportPanel filter={filter} count={total} scope={quick} />}
       {panel === "import" && <ImportPanel />}
       {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
 
@@ -1041,10 +1041,23 @@ function download(base64: string, fileName: string, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
+function ExportPanel({
+  filter,
+  count,
+  scope,
+}: {
+  filter: CrmFilter;
+  count: number;
+  scope: string;
+}) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
-  // Export by status: everyone (as filtered) or one evidenced access status.
-  const [access, setAccess] = useState<OperatorClientAccess | "">(filter.access ?? "");
+  // An explicit status (including all) belongs to this quick view only.
+  const [selection, setSelection] = useState<{
+    scope: string;
+    override?: OperatorClientAccess | "";
+  }>({ scope });
+  if (selection.scope !== scope) setSelection({ scope });
+  const access = (selection.scope === scope ? selection.override : undefined) ?? filter.access ?? "";
   const base = { ...filter, access: undefined, limit: 1, offset: 0 };
   const counts = useQuery({
     queryKey: ["crm-access-counts", base],
@@ -1096,7 +1109,7 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
         {(["", ...OPERATOR_CLIENT_ACCESS] as const).map((a) => (
           <button
             key={a || "all"}
-            onClick={() => setAccess(a)}
+            onClick={() => setSelection({ scope, override: a })}
             className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
             {a ? `${OPERATOR_ACCESS_ICON[a]} ${OPERATOR_ACCESS_LABEL[a]}` : "Все статусы"}
