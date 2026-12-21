@@ -33,19 +33,17 @@ describe("promo posters", () => {
     expect(PROMO_CARD_KEYS.length).toBeGreaterThanOrEqual(11);
   });
 
-  // Give each render its own unchanged timeout instead of sharing one
-  // across all cold JPEG renders on a loaded CI runner.
-  it.each(PROMO_CARD_KEYS)("renders %s as a real JPEG with the logo composited in", async (key) => {
-    const jpg = await promoCardJpeg(key);
-    expect(jpg, key).toBeInstanceOf(Buffer);
-    // JPEG magic bytes, and a size that can only mean a real raster (not an
-    // empty/stub buffer) — the logo composite alone is tens of KB.
-    expect(jpg![0], key).toBe(0xff);
-    expect(jpg![1], key).toBe(0xd8);
-    expect(jpg!.length, key).toBeGreaterThan(20_000);
-    if (OUT) {
-      await fs.mkdir(OUT, { recursive: true });
-      await fs.writeFile(path.join(OUT, `${key}.jpg`), jpg!);
+  it("renders every poster as a real JPEG with the logo composited in", async () => {
+    if (OUT) await fs.mkdir(OUT, { recursive: true });
+    for (const key of PROMO_CARD_KEYS) {
+      const jpg = await promoCardJpeg(key);
+      expect(jpg, key).toBeInstanceOf(Buffer);
+      // JPEG magic bytes, and a size that can only mean a real raster (not an
+      // empty/stub buffer) — the logo composite alone is tens of KB.
+      expect(jpg![0], key).toBe(0xff);
+      expect(jpg![1], key).toBe(0xd8);
+      expect(jpg!.length, key).toBeGreaterThan(20_000);
+      if (OUT) await fs.writeFile(path.join(OUT, `${key}.jpg`), jpg!);
     }
   });
 

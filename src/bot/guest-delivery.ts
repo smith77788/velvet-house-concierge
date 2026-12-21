@@ -1,6 +1,8 @@
 import type { Api } from "grammy";
 import { deliveryFailureOf } from "@/lib/bot-reachability";
-import { logReplyDelivery, otherActiveBots, sendManagerReply } from "@/server/bot-reachability";
+import {
+  logReplyDelivery, otherActiveBots, pendingProviderRefusal, sendManagerReply,
+} from "@/server/bot-reachability";
 import { botApiFor } from "./bot-apis";
 import { withTimeout } from "./relay-queue";
 
@@ -13,9 +15,14 @@ export function withGuestDeliveryBudget<T>(
   label: string,
 ): Promise<T> {
   const controller = new AbortController();
-  return withTimeout(deliver(controller.signal), timeoutMs, label, (error) =>
-    controller.abort(Object.assign(error, { deliveryFailure: "temporary" as const })),
-  );
+  let refusal: ReturnType<typeof pendingProviderRefusal>;
+  return withTimeout(deliver(controller.signal), timeoutMs, label, (error) => {
+    refusal = pendingProviderRefusal(controller.signal);
+    controller.abort(Object.assign(error, { deliveryFailure: "temporary" as const }));
+  }).catch((error: unknown) => {
+    if (refusal && error === controller.signal.reason) throw refusal.error;
+    throw error;
+  });
 }
 
 /**

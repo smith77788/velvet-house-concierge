@@ -17,6 +17,7 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
   let upd = 1;
   let msgId = 100;
   let progressFailure: { recipient: number; reason: unknown } | null = null;
+  let relayRefusal: { marker: string; description: string } | null = null;
   let remainingInviteRights: number | null = null;
 
   let copyFailure: { recipient: number; code: number; description: string } | null = null;
@@ -95,6 +96,12 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       const id = msgId++;
       const data = payload as Record<string, unknown>;
       calls.push({ method, payload: data, id });
+      if (
+        relayRefusal && method === "sendMessage" && data.chat_id === ADMIN &&
+        String(data.text).includes(relayRefusal.marker)
+      ) {
+        return { ok: false, error_code: 400, description: relayRefusal.description } as never;
+      }
       if (copyFailure && method === "copyMessage" && data.chat_id === copyFailure.recipient) {
         return {
           ok: false,
@@ -526,4 +533,30 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       }
     },
   );
+  it("reports a refused manager notification without putting recipient or provider details in logs", async () => {
+    const marker = "Synthetic inbound message about a private booking";
+    const description = "Bad Request: chat not found (SYNTHETIC_PRIVATE_PROVIDER_PAYLOAD)";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      relayRefusal = { marker, description };
+      await text(6601, marker);
+      const matchingCalls = () => to(ADMIN).filter((call) => String(call.payload.text).includes(marker));
+      await vi.waitFor(() => expect(error.mock.calls.length).toBeGreaterThanOrEqual(2));
+      const diagnostics = error.mock.calls.filter(([line]) =>
+        typeof line === "string" && line.includes("guest relay"));
+      expect(diagnostics).toEqual([
+        ["[relay] guest relay delivery abandoned:", "chat_not_found"],
+        ["[relay] guest relay delivery failed:", "chat_not_found"],
+      ]);
+      expect(matchingCalls()).toHaveLength(1);
+      const { sql } = await import("@/server/db");
+      const [stored] = await sql()`SELECT count(*)::int AS count FROM client_messages
+        WHERE direction = 'in' AND text = ${marker}`;
+      expect(stored?.count).toBe(1);
+    } finally {
+      relayRefusal = null;
+      error.mockRestore();
+    }
+  });
+
 });
