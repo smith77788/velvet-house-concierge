@@ -144,7 +144,7 @@ export async function setBusyDays(
       void notifyAvailabilityWatchers(
         profileId,
         released.map((row) => row.day),
-      ).catch((error) => console.error("[calendar] watcher notification failed:", error));
+      ).catch(() => console.error("[calendar] watcher notification failed"));
     }
   }
 }
