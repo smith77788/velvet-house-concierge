@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { ReplyContext } from "@/lib/reply-templates";
 import { z } from "zod";
+import { OPERATOR_CLIENT_ACCESS } from "@/lib/client-access";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { answeringAll, answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 import { suggestReplies, translateText } from "@/server/concierge-ai";
@@ -83,7 +84,7 @@ const filterSchema = z.object({
   mine: z.boolean().optional(),
   createdDays: z.number().int().min(0).max(3650).optional(),
   bot: z.enum(["active", "blocked", "never", ""]).optional(),
-  access: z.enum(["active", "banned", "bot_blocked", "never", ""]).optional(),
+  access: z.enum([...OPERATOR_CLIENT_ACCESS, ""]).optional(),
   priority: z.enum(["urgent", "high", "normal", "low", ""]).optional(),
   sla: z.enum(["overdue", "at_risk", "all", ""]).optional(),
   sort: z
@@ -106,7 +107,9 @@ export const crmList = createServerFn({ method: "POST" })
     const admin = requirePerm(data.initData, "leads");
     if (!dbAvailable()) return { rows: [], total: 0 };
     const { mine, ...filter } = data.filter;
-    return await listClients(mine ? { ...filter, managerId: admin.id } : filter);
+    return await listClients(mine ? { ...filter, managerId: admin.id } : filter, {
+      primaryBotStatus: true,
+    });
   });
 
 export type CrmOverview = Awaited<ReturnType<typeof clientStats>> & { retentionDays: number };
@@ -275,6 +278,9 @@ export const crmExport = createServerFn({ method: "POST" })
     }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
       const admin = requireOwner(data.initData);
       needDb();
+      // Like crmList, resolve the UI's "mine" against the signed identity.
+      const { mine, ...filters } = data.filter;
+      const filter = mine ? { ...filters, managerId: admin.id } : filters;
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `clients-${stamp}.${data.format}`;
       let table: { rows: unknown[] };
@@ -282,12 +288,12 @@ export const crmExport = createServerFn({ method: "POST" })
       let mime: string;
       if (data.format === "vcf") {
         const { toVcf } = await import("@/server/smart-contacts");
-        const list = await clientsMatching(data.filter);
+        const list = await clientsMatching(filter, { primaryBotStatus: true });
         table = { rows: list };
         bytes = new TextEncoder().encode(toVcf(list));
         mime = "text/vcard;charset=utf-8";
       } else {
-        const t = await exportClients(data.filter);
+        const t = await exportClients(filter, { primaryBotStatus: true });
         table = t;
         mime =
           data.format === "xlsx"

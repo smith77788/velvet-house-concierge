@@ -1,4 +1,13 @@
-import { ACCESS_LABEL, clientAccess, type ClientAccess } from "@/lib/client-access";
+import {
+  ACCESS_LABEL,
+  ACCESS_BY_EVIDENCE,
+  OPERATOR_ACCESS_LABEL,
+  CLIENT_ACCESS,
+  clientAccess,
+  type ClientAccess,
+  type OperatorClientAccess,
+  type PrimaryBotEvidence,
+} from "@/lib/client-access";
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
 import { searchIndexes } from "./lead-contact-seal";
 import { DEFAULT_REPLY_TEMPLATES } from "@/lib/reply-templates";
@@ -73,6 +82,9 @@ export type DBClient = {
 };
 
 export type ClientRow = DBClient & {
+  /** Present only for authorized operator-facing evidence queries. */
+  botReachability?: PrimaryBotEvidence;
+  primaryBotBlockedAt?: string | Date | null;
   leads_total: number;
   leads_open: number;
   /** Open requests nobody has answered yet (status «new»). */
@@ -173,8 +185,7 @@ export type DuplicateHint = {
   last_seen_at: string;
 };
 
-type CardBotReachability =
-  "active" | "blocked" | "chat_not_found" | "deactivated" | "agency_banned" | "no_link" | "unknown";
+type CardBotReachability = PrimaryBotEvidence;
 
 export type ClientCard = {
   client: ClientRow;
@@ -893,7 +904,7 @@ export type ClientFilter = {
    * One status per person (src/lib/client-access.ts): active / banned /
    * blocked the bot / never opened it. Mutually exclusive, a ban wins.
    */
-  access?: ClientAccess | "";
+  access?: OperatorClientAccess | "";
   sort?: ClientSort;
   limit?: number;
   offset?: number;
@@ -901,9 +912,36 @@ export type ClientFilter = {
 
 const likeEsc = (v: string) => v.replace(/[\\%_]/g, (m) => `\\${m}`);
 
+type OperatorEvidenceOptions = { primaryBotStatus?: boolean };
+
 async function selectClients(
   f: ClientFilter,
   only?: { id?: string; tgUserId?: number },
+  options?: OperatorEvidenceOptions,
+): Promise<(ClientRow & { total_count: number })[]> {
+  if (!options?.primaryBotStatus) return selectClientsWithEvidence(f, only);
+  let primaryBot: number | null = null;
+  try {
+    const { primaryBotId, ensureBotReachability } = await import("./bot-reachability");
+    primaryBot = primaryBotId();
+    if (primaryBot != null) await ensureBotReachability();
+  } catch {
+    primaryBot = null;
+  }
+  try {
+    return await selectClientsWithEvidence(f, only, primaryBot);
+  } catch (error) {
+    // Optional table missing/denied after initialization: never fall back to stale legacy labels.
+    const code = (error as { code?: string } | null)?.code;
+    if (primaryBot == null || (code !== "42P01" && code !== "42501")) throw error;
+    return await selectClientsWithEvidence(f, only, null);
+  }
+}
+
+async function selectClientsWithEvidence(
+  f: ClientFilter,
+  only?: { id?: string; tgUserId?: number },
+  primaryBot?: number | null,
 ): Promise<(ClientRow & { total_count: number })[]> {
   await ensureCrmSchema();
   const s = sql();
@@ -995,18 +1033,38 @@ async function selectClients(
     conds.push(s`c.last_seen_at > now() - make_interval(days => ${f.activeDays}::int)`);
   if (f.createdDays && f.createdDays > 0)
     conds.push(s`c.created_at > now() - make_interval(days => ${f.createdDays}::int)`);
-  if (f.bot === "active") conds.push(s`c.bot_started_at IS NOT NULL AND c.bot_blocked_at IS NULL`);
-  if (f.bot === "blocked") conds.push(s`c.bot_blocked_at IS NOT NULL`);
-  if (f.bot === "never") conds.push(s`c.bot_started_at IS NULL AND c.bot_blocked_at IS NULL`);
-  if (f.access === "banned") conds.push(s`c.status = 'blocked'`);
-  if (f.access === "bot_blocked")
-    conds.push(s`c.status <> 'blocked' AND c.bot_blocked_at IS NOT NULL`);
-  if (f.access === "active")
-    conds.push(
-      s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NOT NULL`,
-    );
-  if (f.access === "never")
-    conds.push(s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NULL`);
+  const evidence = s`CASE
+    WHEN c.status = 'blocked' THEN 'agency_banned'
+    WHEN c.tg_user_id IS NULL THEN 'no_link'
+    ELSE ${primaryBot == null ? s`'unknown'` : s`COALESCE(br.state, 'unknown')`}
+  END`;
+  if (primaryBot !== undefined) {
+    const evidenceFor = (access: OperatorClientAccess) =>
+      Object.entries(ACCESS_BY_EVIDENCE).find(([, value]) => value === access)?.[0];
+    if (f.access) conds.push(s`${evidence} = ${evidenceFor(f.access) ?? ""}`);
+    if (f.bot) {
+      // Legacy operator bot chips translate to the same confirmed primary evidence.
+      const kind = { active: "active", blocked: "blocked", never: "no_link" }[f.bot];
+      conds.push(s`${evidence} = ${kind}`);
+    }
+  } else {
+    if (f.access && !CLIENT_ACCESS.includes(f.access as ClientAccess)) conds.push(s`FALSE`);
+    if (f.bot === "active")
+      conds.push(s`c.bot_started_at IS NOT NULL AND c.bot_blocked_at IS NULL`);
+    if (f.bot === "blocked") conds.push(s`c.bot_blocked_at IS NOT NULL`);
+    if (f.bot === "never") conds.push(s`c.bot_started_at IS NULL AND c.bot_blocked_at IS NULL`);
+    if (f.access === "banned") conds.push(s`c.status = 'blocked'`);
+    if (f.access === "bot_blocked")
+      conds.push(s`c.status <> 'blocked' AND c.bot_blocked_at IS NOT NULL`);
+    if (f.access === "active")
+      conds.push(
+        s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NOT NULL`,
+      );
+    if (f.access === "never")
+      conds.push(
+        s`c.status <> 'blocked' AND c.bot_blocked_at IS NULL AND c.bot_started_at IS NULL`,
+      );
+  }
   if (f.silentDays && f.silentDays > 0)
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
@@ -1034,6 +1092,13 @@ async function selectClients(
 
   return await s<(ClientRow & { total_count: number })[]>`
     SELECT c.*,
+      ${
+        primaryBot === undefined
+          ? s``
+          : s`${evidence} AS "botReachability",
+        ${primaryBot == null ? s`NULL::timestamptz` : s`CASE WHEN ${evidence} = 'blocked' THEN br.blocked_at END`}
+          AS "primaryBotBlockedAt",`
+      }
       COALESCE(l.total, 0)::int AS leads_total,
       COALESCE(l.open, 0)::int AS leads_open,
       COALESCE(l.fresh, 0)::int AS leads_new,
@@ -1073,6 +1138,12 @@ async function selectClients(
         ELSE false END AS sla_overdue,
       COUNT(*) OVER()::int AS total_count
     FROM clients c
+    ${
+      primaryBot == null
+        ? s``
+        : s`LEFT JOIN bot_chat_reachability br
+      ON br.bot_id = ${primaryBot} AND br.tg_user_id = c.tg_user_id`
+    }
     LEFT JOIN LATERAL (
       SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
              COUNT(*) FILTER (WHERE status = 'new') AS fresh,
@@ -1107,8 +1178,11 @@ async function selectClients(
     LIMIT ${limit} OFFSET ${offset}`;
 }
 
-export async function listClients(f: ClientFilter): Promise<{ rows: ClientRow[]; total: number }> {
-  const rows = await selectClients(f);
+export async function listClients(
+  f: ClientFilter,
+  options?: OperatorEvidenceOptions,
+): Promise<{ rows: ClientRow[]; total: number }> {
+  const rows = await selectClients(f, undefined, options);
   return { rows, total: rows[0]?.total_count ?? 0 };
 }
 
@@ -1433,15 +1507,19 @@ export function safeSpreadsheetCell(value: string): string {
 }
 
 /** Cards matching a filter, for exports in other formats (vCard). */
-export async function clientsMatching(f: ClientFilter): Promise<ClientRow[]> {
+export async function clientsMatching(
+  f: ClientFilter,
+  options?: OperatorEvidenceOptions,
+): Promise<ClientRow[]> {
   await ensureCrmSchema();
-  return selectClients({ ...f, limit: 20000, offset: 0 });
+  return selectClients({ ...f, limit: 20000, offset: 0 }, undefined, options);
 }
 
 export async function exportClients(
   f: ClientFilter,
+  options?: OperatorEvidenceOptions,
 ): Promise<{ header: string[]; rows: string[][] }> {
-  const list = await selectClients({ ...f, limit: 20000, offset: 0 });
+  const list = await selectClients({ ...f, limit: 20000, offset: 0 }, undefined, options);
   const ids = list.map((c) => c.id);
   const notes = ids.length
     ? await sql()<{ client_id: string; text: string; created_at: string }[]>`
@@ -1468,7 +1546,9 @@ export async function exportClients(
       c.city,
       c.locale ?? c.language_code ?? "",
       label(c.status),
-      ACCESS_LABEL[clientAccess(c)],
+      options?.primaryBotStatus
+        ? OPERATOR_ACCESS_LABEL[ACCESS_BY_EVIDENCE[c.botReachability ?? "unknown"]]
+        : ACCESS_LABEL[clientAccess(c)],
       c.tags.join(", "),
       c.manager,
       c.source,
@@ -1484,13 +1564,19 @@ export async function exportClients(
       fmtDate(c.first_seen_at),
       fmtDate(c.last_seen_at),
       fmtDate(c.bot_started_at),
-      fmtDate(c.bot_blocked_at),
+      fmtDate(options?.primaryBotStatus ? c.primaryBotBlockedAt : c.bot_blocked_at),
       String(c.app_opens),
       String(c.favorites.length || ""),
       (byClient.get(c.id) ?? []).join("\n---\n"),
     ].map(safeSpreadsheetCell),
   );
-  return { header: [...EXPORT_COLUMNS], rows };
+  const header = EXPORT_COLUMNS.map((label) => {
+    if (!options?.primaryBotStatus) return label;
+    if (label === "Запустил бота") return "Запуск бота (историческая отметка)";
+    if (label === "Остановил бота") return "Блокировка основного бота";
+    return label;
+  });
+  return { header, rows };
 }
 
 type ImportField =
