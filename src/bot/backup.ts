@@ -60,8 +60,14 @@ export async function backupNow(ctx: Context): Promise<void> {
     return;
   }
   running = true;
+  try {
+    await ctx.reply("💾 Запрашиваю резервную копию базы…");
+  } catch (error) {
+    // No backup has started. Allow a deliberate retry, not an automatic send.
+    running = false;
+    throw error;
+  }
   lastRun = Date.now();
-  await ctx.reply("💾 Запрашиваю резервную копию базы…");
   // In the background: the bot handles one update at a time, and a dump plus
   // upload would keep every guest waiting until it is done.
   inFlight = finishBackup(ctx).catch((e) => recordBotError(e));

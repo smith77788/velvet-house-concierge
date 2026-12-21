@@ -145,4 +145,38 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("releases the manual slot after progress reply fails before any backup starts", async () => {
+    const { backupNow, backupSettled } = await import("./backup");
+    const previous = backupSettled();
+    const before = uploads.length;
+    let rejectProgress!: (error: Error) => void;
+    const progress = new Promise<never>((_resolve, reject) => {
+      rejectProgress = reject;
+    });
+    const reply = vi.fn(() => progress);
+    const failedContext = { from: { id: OWNER }, reply } as unknown as import("grammy").Context;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    reject = "";
+    try {
+      const request = backupNow(failedContext);
+      const observedRejection = expect(request).rejects.toThrow("synthetic reply failed");
+      expect(reply).toHaveBeenCalledWith("💾 Запрашиваю резервную копию базы…");
+      await pressOnly(OWNER);
+      expect(lastText()).toContain("пару минут");
+      expect(uploads).toHaveLength(before);
+      expect(backupSettled()).toBe(previous);
+      rejectProgress(new Error("synthetic reply failed"));
+      await observedRejection;
+      expect(backupSettled()).toBe(previous);
+      expect(uploads).toHaveLength(before);
+      await press(OWNER);
+      expect(uploads).toHaveLength(before + 1);
+      expect(lastText()).toContain("Копия отправлена");
+    } finally {
+      rejectProgress(new Error("synthetic cleanup"));
+      vi.useRealTimers();
+    }
+  });
 });
