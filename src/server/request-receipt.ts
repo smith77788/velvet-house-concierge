@@ -2,7 +2,8 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import { cityName } from "@/lib/cities";
 import { formatDay, isDayKey } from "@/lib/calendar";
 import { clientText, escapeHtml, guestLocale } from "./inquiry";
-import { isOffHours, loadCrmSettings } from "./crm-plus";
+import { conciergeStatus } from "@/lib/concierge-hours";
+import { loadCrmSettings } from "./crm-plus";
 import { webAppUrl } from "./webapp-url";
 
 // The guest's receipt for a request or a «how much?» tap. It used to be one
@@ -141,10 +142,10 @@ export function requestReceipt(
 /** Timing from the CRM settings («Часы работы», answer-speed target). */
 export async function receiptTiming(now = new Date()): Promise<ReceiptTiming> {
   const s = await loadCrmSettings();
-  const opens = /^(\d{1,2}(?::\d{2})?)\s*[-–]/.exec(s.hours.trim())?.[1] ?? null;
+  const status = conciergeStatus(s.hours, s.tzOffset, now);
   return {
-    offHours: isOffHours(s.hours, s.tzOffset, now),
-    opensAt: opens,
+    offHours: !status.open,
+    opensAt: status.open ? null : status.opensAt,
     slaMinutes: s.slaMinutes,
     moscow: s.tzOffset === 3,
   };

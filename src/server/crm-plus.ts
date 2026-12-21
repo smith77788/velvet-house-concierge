@@ -1,3 +1,4 @@
+import { conciergeStatus } from "@/lib/concierge-hours";
 import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { rememberRelay, storeMessage } from "./dialogs";
@@ -513,14 +514,7 @@ export function crmSettings(raw: Record<string, string>): CrmSettings {
 
 /** "10-23" (local time at tzOffset) → is `now` outside? Empty = always open. */
 export function isOffHours(hours: string, tzOffset: number, now = new Date()): boolean {
-  const m = /^(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?$/.exec(hours.trim());
-  if (!m) return false;
-  const from = Number(m[1]) * 60 + Number(m[2] ?? 0);
-  const to = Number(m[3]) * 60 + Number(m[4] ?? 0);
-  const local = new Date(now.getTime() + tzOffset * 3600_000);
-  const cur = local.getUTCHours() * 60 + local.getUTCMinutes();
-  if (from === to) return false;
-  return from < to ? cur < from || cur >= to : cur < from && cur >= to;
+  return !conciergeStatus(hours, tzOffset, now).open;
 }
 
 export async function loadCrmSettings(): Promise<CrmSettings> {

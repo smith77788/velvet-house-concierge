@@ -71,6 +71,18 @@ describe("working hours", () => {
     expect(isOffHours("18-02", 3, at)).toBe(false);
     expect(isOffHours("18:30–02:00", 3, new Date("2026-01-01T06:00:00Z"))).toBe(true);
   });
+  it("recognizes the same long dash as the Mini App", () => {
+    const hours = "10:30 — 22:00";
+    expect(isOffHours(hours, 3, new Date("2026-01-01T07:29:00Z"))).toBe(true);
+    expect(isOffHours(hours, 3, new Date("2026-01-01T07:30:00Z"))).toBe(false);
+    expect(isOffHours(hours, 3, new Date("2026-01-01T19:00:00Z"))).toBe(true);
+  });
+
+  it("does not derive a closing interval from malformed clock components", () => {
+    expect(isOffHours("08:75-22", 3, new Date("2026-01-01T06:00:00Z"))).toBe(false);
+    expect(isOffHours("25-04", 3, at)).toBe(false);
+  });
+
   it("reads settings with defaults", () => {
     const s = crmSettings({ crm_sla_minutes: "5", crm_tz_offset: "" });
     expect(s).toMatchObject({ slaMinutes: 5, tzOffset: 3, revisitDays: 30, hours: "" });

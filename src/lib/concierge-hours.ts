@@ -6,9 +6,15 @@
 export function parseHours(hours: string): { from: number; to: number } | null {
   const m = /^(\d{1,2})(?::(\d{2}))?\s*[-–—]\s*(\d{1,2})(?::(\d{2}))?$/.exec(hours.trim());
   if (!m) return null;
-  const from = Number(m[1]) * 60 + Number(m[2] ?? 0);
-  const to = Number(m[3]) * 60 + Number(m[4] ?? 0);
-  if (from > 24 * 60 || to > 24 * 60 || from === to) return null;
+  const fromHour = Number(m[1]);
+  const fromMinute = Number(m[2] ?? 0);
+  const toHour = Number(m[3]);
+  const toMinute = Number(m[4] ?? 0);
+  if (fromHour > 23 || fromMinute > 59 || toHour > 24 || toMinute > 59) return null;
+  if (toHour === 24 && toMinute !== 0) return null;
+  const from = fromHour * 60 + fromMinute;
+  const to = toHour * 60 + toMinute;
+  if (from === to) return null;
   return { from, to };
 }
 
