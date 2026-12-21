@@ -3,7 +3,12 @@ import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { backupPassword } from "@/server/backup-crypto";
 import { formatDate } from "@/server/club";
-import { lastBackupDate, makeAndSendBackup, photoBackupProblem } from "@/server/backup";
+import {
+  lastBackupDate,
+  makeAndSendBackup,
+  photoBackupProblem,
+  withBackupDeliveryLock,
+} from "@/server/backup";
 import { isOwnerId } from "@/server/telegram-auth";
 import { recordBotError } from "./status";
 
@@ -56,7 +61,7 @@ export async function backupNow(ctx: Context): Promise<void> {
   }
   running = true;
   lastRun = Date.now();
-  await ctx.reply("💾 Делаю резервную копию базы…");
+  await ctx.reply("💾 Запрашиваю резервную копию базы…");
   // In the background: the bot handles one update at a time, and a dump plus
   // upload would keep every guest waiting until it is done.
   inFlight = finishBackup(ctx).catch((e) => recordBotError(e));
@@ -64,7 +69,12 @@ export async function backupNow(ctx: Context): Promise<void> {
 
 async function finishBackup(ctx: Context): Promise<void> {
   try {
-    const { sent, failed, bytes, photos } = await makeAndSendBackup();
+    const delivery = await withBackupDeliveryLock(makeAndSendBackup);
+    if (!delivery.acquired) {
+      await ctx.reply("Сейчас другая резервная копия уже выполняется или блокировка недоступна.");
+      return;
+    }
+    const { sent, failed, bytes, photos } = delivery.value;
     const size = `${Math.max(1, Math.round(bytes / 1024))} КБ`;
     const lines = sent
       ? [`✅ Копия отправлена (${size}). Файл выше: сохраните его.`]
