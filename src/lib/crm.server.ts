@@ -11,6 +11,7 @@ import {
   addNote,
   audit,
   clientStats,
+  countClientAccess,
   clientTgUserId,
   deleteNote,
   eraseClient,
@@ -269,6 +270,15 @@ async function sendDocument(
   });
   if (!res.ok) throw new Error(`Telegram не принял файл (HTTP ${res.status})`);
 }
+
+export const crmExportAccessCounts = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ filter: filterSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requireOwner(data.initData);
+    needDb();
+    const { mine, ...filters } = data.filter;
+    return countClientAccess(mine ? { ...filters, managerId: admin.id } : filters);
+  });
 
 export const crmExport = createServerFn({ method: "POST" })
   .validator((d: unknown) => exportSchema.parse(d))

@@ -46,6 +46,7 @@ import {
   crmDeleteNote,
   crmErase,
   crmExport,
+  crmExportAccessCounts,
   crmImport,
   crmAudit,
   crmSetRetention,
@@ -1041,13 +1042,7 @@ function download(base64: string, fileName: string, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function ExportPanel({
-  filter,
-  scope,
-}: {
-  filter: CrmFilter;
-  scope: string;
-}) {
+function ExportPanel({ filter, scope }: { filter: CrmFilter; scope: string }) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
   // An explicit status (including all) belongs to this quick view only.
   const [selection, setSelection] = useState<{
@@ -1055,31 +1050,34 @@ function ExportPanel({
     override?: OperatorClientAccess | "";
   }>({ scope });
   if (selection.scope !== scope) setSelection({ scope });
-  const access = (selection.scope === scope ? selection.override : undefined) ?? filter.access ?? "";
-  const base = { ...filter, access: undefined, limit: 1, offset: 0 };
+  const access =
+    (selection.scope === scope ? selection.override : undefined) ?? filter.access ?? "";
+  const base = { ...filter, access: undefined, limit: undefined, offset: undefined };
   const counts = useQuery({
-    queryKey: ["crm-access-counts", base],
+    queryKey: ["crm-export-access-counts", base],
     queryFn: async () => {
-      const entries = await Promise.all(
-        OPERATOR_CLIENT_ACCESS.map(async (a) => {
-          const r = await crmList({
-            data: { initData: initData(), filter: { ...base, access: a } },
-          });
-          const total = r?.total;
-          if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
-            throw new Error("Не удалось подтвердить количество клиентов");
-          }
-          return [a, total] as const;
-        }),
-      );
-      return Object.fromEntries(entries) as Record<OperatorClientAccess, number>;
+      const payload = await crmExportAccessCounts({ data: { initData: initData(), filter: base } });
+      const byAccess = payload?.byAccess;
+      const sum = OPERATOR_CLIENT_ACCESS.reduce((total, key) => {
+        const count = byAccess?.[key];
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+          throw new Error("Не удалось подтвердить количество клиентов");
+        }
+        return total + count;
+      }, 0);
+      if (!Number.isSafeInteger(sum) || payload?.total !== sum) {
+        throw new Error("Не удалось подтвердить количество клиентов");
+      }
+      return payload;
     },
     staleTime: 30_000,
+    gcTime: 0,
   });
-  const byAccess = counts.isError ? undefined : counts.data;
-  const total = byAccess ? OPERATOR_CLIENT_ACCESS.reduce((t, a) => t + byAccess[a], 0) : undefined;
+  const byAccess = counts.isError ? undefined : counts.data?.byAccess;
+  const total = counts.isError ? undefined : counts.data?.total;
   // The visible list may have a different status filter than this export.
-  const exportCount = (access ? byAccess?.[access] : total) ?? (counts.isError ? "недоступно" : "…");
+  const exportCount =
+    (access ? byAccess?.[access] : total) ?? (counts.isError ? "недоступно" : "…");
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
@@ -1103,10 +1101,13 @@ function ExportPanel({
   return (
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
-        Выгрузятся клиенты по текущему поиску и фильтрам
+        По текущему поиску и фильтрам найдено клиентов
         {access ? ` со статусом «${OPERATOR_ACCESS_LABEL[access]}»` : ""}:{" "}
-        <b className="text-ivory" aria-live="polite">{exportCount}</b>. Все поля
-        карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
+        <b className="text-ivory" aria-live="polite">
+          {exportCount}
+        </b>
+        . Все поля карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается
+        в журнал.
       </div>
       <div className="flex flex-wrap gap-1.5">
         {(["", ...OPERATOR_CLIENT_ACCESS] as const).map((a) => (
@@ -1116,9 +1117,7 @@ function ExportPanel({
             className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
             {a ? `${OPERATOR_ACCESS_ICON[a]} ${OPERATOR_ACCESS_LABEL[a]}` : "Все статусы"}
-            {byAccess && (
-              <span className="ml-1 text-ivory/50">{a ? byAccess[a] : total}</span>
-            )}
+            {byAccess && <span className="ml-1 text-ivory/50">{a ? byAccess[a] : total}</span>}
           </button>
         ))}
       </div>
