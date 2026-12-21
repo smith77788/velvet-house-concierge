@@ -1433,6 +1433,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+const cardBotLabel: Record<NonNullable<ClientCard["botReachability"]>, string> = {
+  active: "По последней проверке бот мог писать",
+  blocked: "Telegram подтвердил блокировку этого бота",
+  chat_not_found: "Telegram не нашёл чат с этим ботом",
+  deactivated: "Telegram сообщил, что аккаунт деактивирован",
+  agency_banned: "Доступ закрыт агентством",
+  no_link: "Telegram не привязан к карточке",
+  unknown: "Доступность не подтверждена",
+};
+
 function Overview({
   card,
   onChanged,
@@ -1592,13 +1602,7 @@ function Overview({
                 : `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
               : "нет"}
           </Row>
-          <Row label="Бот">
-            {c.bot_blocked_at
-              ? `🚫 заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
-              : c.bot_started_at
-                ? `● активен, запущен ${when(c.bot_started_at)}`
-                : "не запускал: бот не может написать первым"}
-          </Row>
+          <Row label="Бот">{cardBotLabel[card.botReachability ?? "unknown"]}</Row>
           <Row label="Открытий приложения">{c.app_opens}</Row>
           <Row label="Сохранённых анкет">{c.favorites.length}</Row>
           <Row label="Уведомления">

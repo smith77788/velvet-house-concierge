@@ -136,7 +136,7 @@ export const crmCard = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ClientCard | null> => {
     requirePerm(data.initData, "leads");
     needDb();
-    return await getClientCard(data.id);
+    return await getClientCard(data.id, { primaryBotStatus: true });
   });
 
 export const crmUpdate = createServerFn({ method: "POST" })
