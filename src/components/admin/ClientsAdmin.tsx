@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { currentBulkSelection, sameBulkSnapshot, type BulkSelection } from "./crm-bulk-selection";
 import { VaultThread } from "./VaultThread";
 import { DealBox } from "./DealsPanel";
 import { CardVersions, DuplicatePairs } from "./ContactsTools";
@@ -213,14 +214,23 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   const [opened, setOpened] = useState<string | null>(openId ?? null);
   const [panel, setPanel] = useState<"" | "export" | "import" | "audit">("");
   const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const selectionScope = JSON.stringify([quick, q, status, tag, source, sort]);
+  const [selection, setSelection] = useState<BulkSelection>(() => ({
+    scope: selectionScope,
+    ids: new Set(),
+  }));
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkLock = useRef(false);
+  const beginBulk = () => {
+    if (bulkLock.current) return false;
+    bulkLock.current = true;
+    setBulkBusy(true);
+    return true;
+  };
+  const endBulk = () => {
+    bulkLock.current = false;
+    setBulkBusy(false);
+  };
   const dq = useDebounced(q);
 
   const filter: CrmFilter = useMemo(() => {
@@ -261,6 +271,29 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
     refetchInterval: 30_000,
   });
   const rows = list.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
+  const selectionReady = q === dq && !!list.data && !list.isPlaceholderData && !list.isError;
+  const visibleIds = new Set(rows.map((row) => row.id));
+  const current = currentBulkSelection(
+    selection,
+    selectionScope,
+    selectionReady ? visibleIds : null,
+  );
+  // Adjust before children commit so a previous scope (including A → B → A)
+  // cannot render or revive old recipients. Pagination retains still-visible IDs.
+  if (current !== selection) setSelection(current);
+  const selected = current.ids;
+  const replaceSelected = (ids: ReadonlySet<string>) =>
+    setSelection({ scope: selectionScope, ids });
+  const toggle = (id: string) => {
+    if (!selectionReady || !visibleIds.has(id)) return;
+    setSelection((prev) => {
+      if (prev.scope !== selectionScope) return prev;
+      const ids = new Set(prev.ids);
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      return { scope: selectionScope, ids };
+    });
+  };
   const total = list.data?.pages[0]?.total ?? 0;
   const ov = overview.data;
 
@@ -406,7 +439,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
           className={`${BTN} ${selecting ? "text-gold border-gold" : ""}`}
           onClick={() => {
             setSelecting((v) => !v);
-            setSelected(new Set());
+            replaceSelected(new Set());
           }}
         >
           <Check className="w-3.5 h-3.5" /> {selecting ? "Готово" : "Выбрать"}
@@ -415,10 +448,23 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
 
       {selecting && (
         <BulkBar
-          ids={[...selected]}
+          key={selectionScope}
+          ids={selected}
+          ready={selectionReady}
+          busy={bulkBusy}
+          begin={beginBulk}
+          end={endBulk}
           tags={ov?.tags ?? []}
-          onSelectAll={() => setSelected(new Set(rows.map((r) => r.id)))}
-          onDone={() => setSelected(new Set())}
+          onSelectAll={() => {
+            if (selectionReady) replaceSelected(visibleIds);
+          }}
+          onDone={(submitted) =>
+            setSelection((prev) =>
+              prev.scope === selectionScope && prev.ids === submitted
+                ? { scope: selectionScope, ids: new Set() }
+                : prev,
+            )
+          }
         />
       )}
 
@@ -446,7 +492,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
             key={c.id}
             c={c}
             selecting={selecting}
-            selected={selected.has(c.id)}
+            selected={selectionReady && selected.has(c.id)}
             onOpen={() => (selecting ? toggle(c.id) : setOpened(c.id))}
           />
         ))}
@@ -927,41 +973,83 @@ type BulkOp =
 
 function BulkBar({
   ids,
+  ready,
+  busy,
+  begin,
+  end,
   tags,
   onSelectAll,
   onDone,
 }: {
-  ids: string[];
+  ids: ReadonlySet<string>;
+  ready: boolean;
+  busy: boolean;
+  begin: () => boolean;
+  end: () => void;
   tags: string[];
   onSelectAll: () => void;
-  onDone: () => void;
+  onDone: (submitted: ReadonlySet<string>) => void;
 }) {
   const qc = useQueryClient();
   const [tag, setTag] = useState("");
   const [msg, setMsg] = useState("");
-  const run = useMutation({
-    mutationFn: (op: BulkOp) => crmBulk({ data: { initData: initData(), ids, op } }),
-    onSuccess: (r, op) => {
-      toast.success(
-        op.kind === "message"
-          ? `Отправлено: ${r.done}${r.failed ? `, не доставлено: ${r.failed}` : ""}`
-          : `Готово: ${r.done}`,
-      );
-      if (op.kind === "message") setMsg("");
-      qc.invalidateQueries({ queryKey: ["crm-list"] });
-      qc.invalidateQueries({ queryKey: ["crm-overview"] });
-      onDone();
-    },
-    onError: onErr,
-  });
-  const none = ids.length === 0 || run.isPending;
+  const live = useRef<{ ids: ReadonlySet<string>; ready: boolean; text: string } | null>(null);
+  useLayoutEffect(() => {
+    live.current = { ids, ready, text: msg };
+    return () => {
+      live.current = null;
+    };
+  }, [ids, ready, msg]);
+
+  const submit = async (op: BulkOp) => {
+    if (!ready || !ids.size || !begin()) return;
+    const submitted = [...ids];
+    const proof = initData();
+    const message = op.kind === "message";
+    try {
+      if (
+        message &&
+        !(await confirmAction(`Отправить сообщение ${submitted.length} клиентам через бота?`))
+      )
+        return;
+      if (
+        !sameBulkSnapshot(live.current, ids, message ? op.text : undefined) ||
+        initData() !== proof
+      ) {
+        if (live.current) toast.error("Выбор или сообщение изменились. Подтвердите заново.");
+        return;
+      }
+      const result = await crmBulk({ data: { initData: proof, ids: submitted, op } });
+      const stillCurrent = sameBulkSnapshot(live.current, ids, message ? op.text : undefined);
+      if (stillCurrent) {
+        toast.success(
+          message
+            ? `Отправлено: ${result.done}${result.failed ? `, не доставлено: ${result.failed}` : ""}`
+            : `Готово: ${result.done}`,
+        );
+        if (message) setMsg("");
+        onDone(ids);
+      }
+      void qc.invalidateQueries({ queryKey: ["crm-list"] });
+      void qc.invalidateQueries({ queryKey: ["crm-overview"] });
+    } catch (error) {
+      if (live.current) onErr(error);
+    } finally {
+      end();
+    }
+  };
+  const none = !ready || ids.size === 0 || busy;
   return (
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2 sticky top-[calc(var(--topbar-h,3.5rem)+4px)] z-10">
       <div className="flex items-center justify-between text-[12px] text-ivory/80">
         <span>
-          Выбрано: <b>{ids.length}</b>
+          Выбрано: <b>{ready ? ids.size : 0}</b>
         </span>
-        <button className="text-gold text-[11px]" onClick={onSelectAll}>
+        <button
+          className="text-gold text-[11px] disabled:opacity-40"
+          disabled={!ready}
+          onClick={onSelectAll}
+        >
           Выбрать всех на экране
         </button>
       </div>
@@ -970,7 +1058,7 @@ function BulkBar({
           <button
             key={s.value}
             disabled={none}
-            onClick={() => run.mutate({ kind: "status", status: s.value })}
+            onClick={() => void submit({ kind: "status", status: s.value })}
             className={`${CHIP} border-gold/20 text-ivory/70 disabled:opacity-40`}
           >
             {s.label}
@@ -993,14 +1081,14 @@ function BulkBar({
         <button
           className={BTN}
           disabled={none || !tag.trim()}
-          onClick={() => run.mutate({ kind: "addTag", tag })}
+          onClick={() => void submit({ kind: "addTag", tag })}
         >
           + Тег
         </button>
         <button
           className={BTN}
           disabled={none || !tag.trim()}
-          onClick={() => run.mutate({ kind: "removeTag", tag })}
+          onClick={() => void submit({ kind: "removeTag", tag })}
         >
           − Тег
         </button>
@@ -1016,11 +1104,7 @@ function BulkBar({
         <button
           className={`${BTN} text-gold`}
           disabled={none || !msg.trim()}
-          onClick={() => {
-            void confirmAction(`Отправить сообщение ${ids.length} клиентам через бота?`).then(
-              (ok) => ok && run.mutate({ kind: "message", text: msg }),
-            );
-          }}
+          onClick={() => void submit({ kind: "message", text: msg })}
           aria-label="Отправить выбранным"
         >
           <Send className="w-4 h-4" />
