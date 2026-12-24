@@ -1,5 +1,6 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
+import { botBlockedAt } from "@/server/bot-reachability";
 import { isBannedId, isOwnerId } from "@/server/telegram-auth";
 import { setBanByClient } from "@/server/client-ban";
 import { CLIENT_STATUSES, clientRowById, listClients, type ClientRow } from "@/server/crm";
@@ -20,7 +21,7 @@ const MAX = 8;
 
 const statusLabel = (s: string) => CLIENT_STATUSES.find((x) => x.value === s)?.label ?? s;
 
-const fmtDate = (iso: string | null): string => {
+const fmtDate = (iso: string | Date | null): string => {
   if (!iso) return "—";
   try {
     return new Intl.DateTimeFormat("ru-RU", {
@@ -28,7 +29,7 @@ const fmtDate = (iso: string | null): string => {
       month: "short",
       year: "numeric",
       timeZone: "Europe/Moscow",
-    }).format(new Date(iso));
+    }).format(iso instanceof Date ? iso : new Date(iso));
   } catch {
     return "—";
   }
@@ -42,7 +43,7 @@ const nameOf = (r: ClientRow): string =>
 const isBanned = (r: ClientRow): boolean =>
   r.status === "blocked" || (!!r.tg_user_id && isBannedId(Number(r.tg_user_id)));
 
-function cardText(r: ClientRow): string {
+function cardText(r: ClientRow, confirmedBlock: Date | null): string {
   const handle = r.tg_username
     ? `@${esc(r.tg_username)}`
     : r.tg_user_id
@@ -73,11 +74,9 @@ function cardText(r: ClientRow): string {
     `🕑 Активность: ${fmtDate(r.last_seen_at)} · уведомления ${r.notify_status ? "вкл" : "выкл"}`,
   );
   lines.push(
-    r.bot_blocked_at
-      ? `🚫 Заблокировал бота ${fmtDate(r.bot_blocked_at)}: сообщения не доходят`
-      : r.bot_started_at
-        ? "🤖 Бот: активен"
-        : "🤖 Бота не открывал",
+    confirmedBlock
+      ? `🚫 Заблокировал бота ${fmtDate(confirmedBlock)}: сообщения не доходят`
+      : "🤖 Блокировка этого бота не подтверждена",
   );
   return lines.join("\n");
 }
@@ -106,8 +105,15 @@ export function registerUsers(bot: Bot, opts: { webAppUrl: string }): void {
     );
   };
 
-  const showCard = async (ctx: Context, r: ClientRow) => {
-    await ctx.reply(cardText(r), {
+  const scopedText = async (ctx: Context, r: ClientRow) => {
+    const userId = Number(r.tg_user_id);
+    const blockedAt =
+      Number.isSafeInteger(userId) && userId > 0 ? await botBlockedAt(userId, ctx.me.id) : null;
+    return cardText(r, blockedAt);
+  };
+
+  const showCard = async (ctx: Context, r: ClientRow, copy?: string) => {
+    await ctx.reply(copy ?? (await scopedText(ctx, r)), {
       parse_mode: "HTML",
       ...keepMessage(),
       reply_markup: cardKb(r, app),
@@ -189,10 +195,12 @@ export function registerUsers(bot: Bot, opts: { webAppUrl: string }): void {
     }
     await ctx.answerCallbackQuery({ text: banned ? "Заблокирован" : "Разблокирован" });
     const r = await clientRowById(ctx.match[2]).catch(() => null);
-    if (r)
+    if (r) {
+      const copy = await scopedText(ctx, r);
       await ctx
-        .editMessageText(cardText(r), { parse_mode: "HTML", reply_markup: cardKb(r, app) })
-        .catch(() => showCard(ctx, r));
+        .editMessageText(copy, { parse_mode: "HTML", reply_markup: cardKb(r, app) })
+        .catch(() => showCard(ctx, r, copy));
+    }
   });
 
   // While awaiting a query: free text or a forwarded user message.

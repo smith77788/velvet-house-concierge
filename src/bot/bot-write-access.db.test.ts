@@ -81,6 +81,43 @@ describe.skipIf(!BASE)("Telegram's write permission update (real DB; no Telegram
     expect(await read()).toEqual([{ state: "active", blocked: false }]);
   });
 
+  it.each([
+    ["member", "kicked", "active", "bot_unblocked"],
+    ["kicked", "member", "blocked", "bot_blocked"],
+  ] as const)(
+    "does not add a false CRM event when %s precedes a delayed %s update",
+    async (current, stale, expectedState, expectedEvent) => {
+      const id = USER - (current === "member" ? 22 : 23);
+      const member = (status: string) => ({
+        status,
+        user: { id: BOT_ID, is_bot: true, first_name: "Entry" },
+      });
+      const update = (status: string, date: number) =>
+        bot.handleUpdate({
+          update_id: updateId++,
+          my_chat_member: {
+            chat: { id, type: "private", first_name: "Fixture" },
+            from: { id, is_bot: false, first_name: "Fixture" },
+            date,
+            old_chat_member: member(status === "member" ? "kicked" : "member"),
+            new_chat_member: member(status),
+          },
+        } as never);
+      const now = Math.floor(Date.now() / 1000);
+      await update(current, now);
+      await update(stale, now - 5);
+      const [row] = await sql()<{ state: string; blocked: boolean }[]>`
+        SELECT r.state, c.bot_blocked_at IS NOT NULL AS blocked FROM bot_chat_reachability r
+        JOIN clients c ON c.tg_user_id=r.tg_user_id WHERE r.bot_id=${BOT_ID} AND r.tg_user_id=${id}`;
+      expect(row).toEqual({ state: expectedState, blocked: expectedState === "blocked" });
+      const events = await sql()<{ kind: string }[]>`
+        SELECT e.kind FROM client_events e JOIN clients c ON e.client_id=c.id
+        WHERE c.tg_user_id=${id} AND e.kind IN ('bot_blocked', 'bot_unblocked')`;
+      expect(events).toEqual([{ kind: expectedEvent }]);
+      expect(api).not.toHaveBeenCalled();
+    },
+  );
+
   it("accepts Telegram's private service message without an optional sender", async () => {
     const id = USER - 21;
     await consent(id, undefined);

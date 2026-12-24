@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { currentBulkSelection, sameBulkSnapshot, type BulkSelection } from "./crm-bulk-selection";
 import { VaultThread } from "./VaultThread";
 import { DealBox } from "./DealsPanel";
 import { CardVersions, DuplicatePairs } from "./ContactsTools";
@@ -7,11 +8,11 @@ import { useI18n } from "@/lib/i18n";
 import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
 import { ProfileName } from "./admin-links";
 import {
-  ACCESS_ICON,
-  ACCESS_LABEL,
-  CLIENT_ACCESS,
-  clientAccess,
-  type ClientAccess,
+  ACCESS_BY_EVIDENCE,
+  OPERATOR_ACCESS_ICON,
+  OPERATOR_ACCESS_LABEL,
+  OPERATOR_CLIENT_ACCESS,
+  type OperatorClientAccess,
 } from "@/lib/client-access";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -46,6 +47,7 @@ import {
   crmDeleteNote,
   crmErase,
   crmExport,
+  crmExportAccessCounts,
   crmImport,
   crmAudit,
   crmSetRetention,
@@ -129,7 +131,7 @@ const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "paid", label: "Платили", filter: { paid: "paid", sort: "paid" } },
   { key: "member", label: "Доступ активен", filter: { paid: "member" } },
   { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
-  { key: "access-active", label: "● Активные", filter: { access: "active" } },
+  { key: "access-active", label: "● Связь подтверждалась", filter: { access: "active" } },
   { key: "access-banned", label: "⛔ Забанены", filter: { access: "banned" } },
   { key: "bot-blocked", label: "🚫 Заблокировали бота", filter: { access: "bot_blocked" } },
 ];
@@ -213,14 +215,23 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   const [opened, setOpened] = useState<string | null>(openId ?? null);
   const [panel, setPanel] = useState<"" | "export" | "import" | "audit">("");
   const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const selectionScope = JSON.stringify([quick, q, status, tag, source, sort]);
+  const [selection, setSelection] = useState<BulkSelection>(() => ({
+    scope: selectionScope,
+    ids: new Set(),
+  }));
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkLock = useRef(false);
+  const beginBulk = () => {
+    if (bulkLock.current) return false;
+    bulkLock.current = true;
+    setBulkBusy(true);
+    return true;
+  };
+  const endBulk = () => {
+    bulkLock.current = false;
+    setBulkBusy(false);
+  };
   const dq = useDebounced(q);
 
   const filter: CrmFilter = useMemo(() => {
@@ -261,6 +272,29 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
     refetchInterval: 30_000,
   });
   const rows = list.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
+  const selectionReady = q === dq && !!list.data && !list.isPlaceholderData && !list.isError;
+  const visibleIds = new Set(rows.map((row) => row.id));
+  const current = currentBulkSelection(
+    selection,
+    selectionScope,
+    selectionReady ? visibleIds : null,
+  );
+  // Adjust before children commit so a previous scope (including A → B → A)
+  // cannot render or revive old recipients. Pagination retains still-visible IDs.
+  if (current !== selection) setSelection(current);
+  const selected = current.ids;
+  const replaceSelected = (ids: ReadonlySet<string>) =>
+    setSelection({ scope: selectionScope, ids });
+  const toggle = (id: string) => {
+    if (!selectionReady || !visibleIds.has(id)) return;
+    setSelection((prev) => {
+      if (prev.scope !== selectionScope) return prev;
+      const ids = new Set(prev.ids);
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      return { scope: selectionScope, ids };
+    });
+  };
   const total = list.data?.pages[0]?.total ?? 0;
   const ov = overview.data;
 
@@ -406,7 +440,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
           className={`${BTN} ${selecting ? "text-gold border-gold" : ""}`}
           onClick={() => {
             setSelecting((v) => !v);
-            setSelected(new Set());
+            replaceSelected(new Set());
           }}
         >
           <Check className="w-3.5 h-3.5" /> {selecting ? "Готово" : "Выбрать"}
@@ -415,16 +449,29 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
 
       {selecting && (
         <BulkBar
-          ids={[...selected]}
+          key={selectionScope}
+          ids={selected}
+          ready={selectionReady}
+          busy={bulkBusy}
+          begin={beginBulk}
+          end={endBulk}
           tags={ov?.tags ?? []}
-          onSelectAll={() => setSelected(new Set(rows.map((r) => r.id)))}
-          onDone={() => setSelected(new Set())}
+          onSelectAll={() => {
+            if (selectionReady) replaceSelected(visibleIds);
+          }}
+          onDone={(submitted) =>
+            setSelection((prev) =>
+              prev.scope === selectionScope && prev.ids === submitted
+                ? { scope: selectionScope, ids: new Set() }
+                : prev,
+            )
+          }
         />
       )}
 
       <DuplicatePairs onOpen={(id) => setOpened(id)} />
 
-      {panel === "export" && <ExportPanel filter={filter} count={total} />}
+      {panel === "export" && <ExportPanel filter={filter} scope={quick} />}
       {panel === "import" && <ImportPanel />}
       {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
 
@@ -446,7 +493,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
             key={c.id}
             c={c}
             selecting={selecting}
-            selected={selected.has(c.id)}
+            selected={selectionReady && selected.has(c.id)}
             onOpen={() => (selecting ? toggle(c.id) : setOpened(c.id))}
           />
         ))}
@@ -891,30 +938,24 @@ function ClientListItem({
   );
 }
 
-const ACCESS_CLS: Record<ClientAccess, string> = {
+const ACCESS_CLS: Record<OperatorClientAccess, string> = {
   active: "text-emerald-400 border-emerald-400/40",
   banned: "text-rose-400 border-rose-400/50 bg-rose-400/10",
   bot_blocked: "text-rose-300 border-rose-300/40",
   never: "text-ivory/50 border-ivory/20",
+  unconfirmed: "text-ivory/50 border-ivory/20",
+  deactivated: "text-ivory/50 border-ivory/20",
+  chat_not_found: "text-ivory/50 border-ivory/20",
 };
 
-/** Активен / Забанен / Заблокировал бота / Не запускал бота, on every row. */
 function AccessBadge({ c }: { c: ClientRow }) {
-  const a = clientAccess(c);
-  const title =
-    a === "bot_blocked" && c.bot_blocked_at
-      ? `Заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
-      : a === "banned"
-        ? "Доступ закрыт: бот, приложение и сайт его не обслуживают"
-        : a === "never"
-          ? "Пришёл с сайта или из приложения, бота не открывал"
-          : "Получает сообщения бота";
+  const a = ACCESS_BY_EVIDENCE[c.botReachability ?? "unknown"];
   return (
     <span
       className={`inline-flex items-center gap-1 px-1.5 rounded-full border font-medium ${ACCESS_CLS[a]}`}
-      title={title}
+      title={`Основной бот: ${OPERATOR_ACCESS_LABEL[a]}`}
     >
-      {ACCESS_ICON[a]} {ACCESS_LABEL[a]}
+      {OPERATOR_ACCESS_ICON[a]} {OPERATOR_ACCESS_LABEL[a]}
     </span>
   );
 }
@@ -927,41 +968,83 @@ type BulkOp =
 
 function BulkBar({
   ids,
+  ready,
+  busy,
+  begin,
+  end,
   tags,
   onSelectAll,
   onDone,
 }: {
-  ids: string[];
+  ids: ReadonlySet<string>;
+  ready: boolean;
+  busy: boolean;
+  begin: () => boolean;
+  end: () => void;
   tags: string[];
   onSelectAll: () => void;
-  onDone: () => void;
+  onDone: (submitted: ReadonlySet<string>) => void;
 }) {
   const qc = useQueryClient();
   const [tag, setTag] = useState("");
   const [msg, setMsg] = useState("");
-  const run = useMutation({
-    mutationFn: (op: BulkOp) => crmBulk({ data: { initData: initData(), ids, op } }),
-    onSuccess: (r, op) => {
-      toast.success(
-        op.kind === "message"
-          ? `Отправлено: ${r.done}${r.failed ? `, не доставлено: ${r.failed}` : ""}`
-          : `Готово: ${r.done}`,
-      );
-      if (op.kind === "message") setMsg("");
-      qc.invalidateQueries({ queryKey: ["crm-list"] });
-      qc.invalidateQueries({ queryKey: ["crm-overview"] });
-      onDone();
-    },
-    onError: onErr,
-  });
-  const none = ids.length === 0 || run.isPending;
+  const live = useRef<{ ids: ReadonlySet<string>; ready: boolean; text: string } | null>(null);
+  useLayoutEffect(() => {
+    live.current = { ids, ready, text: msg };
+    return () => {
+      live.current = null;
+    };
+  }, [ids, ready, msg]);
+
+  const submit = async (op: BulkOp) => {
+    if (!ready || !ids.size || !begin()) return;
+    const submitted = [...ids];
+    const proof = initData();
+    const message = op.kind === "message";
+    try {
+      if (
+        message &&
+        !(await confirmAction(`Отправить сообщение ${submitted.length} клиентам через бота?`))
+      )
+        return;
+      if (
+        !sameBulkSnapshot(live.current, ids, message ? op.text : undefined) ||
+        initData() !== proof
+      ) {
+        if (live.current) toast.error("Выбор или сообщение изменились. Подтвердите заново.");
+        return;
+      }
+      const result = await crmBulk({ data: { initData: proof, ids: submitted, op } });
+      const stillCurrent = sameBulkSnapshot(live.current, ids, message ? op.text : undefined);
+      if (stillCurrent) {
+        toast.success(
+          message
+            ? `Отправлено: ${result.done}${result.failed ? `, не доставлено: ${result.failed}` : ""}`
+            : `Готово: ${result.done}`,
+        );
+        if (message) setMsg("");
+        onDone(ids);
+      }
+      void qc.invalidateQueries({ queryKey: ["crm-list"] });
+      void qc.invalidateQueries({ queryKey: ["crm-overview"] });
+    } catch (error) {
+      if (live.current) onErr(error);
+    } finally {
+      end();
+    }
+  };
+  const none = !ready || ids.size === 0 || busy;
   return (
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2 sticky top-[calc(var(--topbar-h,3.5rem)+4px)] z-10">
       <div className="flex items-center justify-between text-[12px] text-ivory/80">
         <span>
-          Выбрано: <b>{ids.length}</b>
+          Выбрано: <b>{ready ? ids.size : 0}</b>
         </span>
-        <button className="text-gold text-[11px]" onClick={onSelectAll}>
+        <button
+          className="text-gold text-[11px] disabled:opacity-40"
+          disabled={!ready}
+          onClick={onSelectAll}
+        >
           Выбрать всех на экране
         </button>
       </div>
@@ -970,7 +1053,7 @@ function BulkBar({
           <button
             key={s.value}
             disabled={none}
-            onClick={() => run.mutate({ kind: "status", status: s.value })}
+            onClick={() => void submit({ kind: "status", status: s.value })}
             className={`${CHIP} border-gold/20 text-ivory/70 disabled:opacity-40`}
           >
             {s.label}
@@ -993,14 +1076,14 @@ function BulkBar({
         <button
           className={BTN}
           disabled={none || !tag.trim()}
-          onClick={() => run.mutate({ kind: "addTag", tag })}
+          onClick={() => void submit({ kind: "addTag", tag })}
         >
           + Тег
         </button>
         <button
           className={BTN}
           disabled={none || !tag.trim()}
-          onClick={() => run.mutate({ kind: "removeTag", tag })}
+          onClick={() => void submit({ kind: "removeTag", tag })}
         >
           − Тег
         </button>
@@ -1016,11 +1099,7 @@ function BulkBar({
         <button
           className={`${BTN} text-gold`}
           disabled={none || !msg.trim()}
-          onClick={() => {
-            void confirmAction(`Отправить сообщение ${ids.length} клиентам через бота?`).then(
-              (ok) => ok && run.mutate({ kind: "message", text: msg }),
-            );
-          }}
+          onClick={() => void submit({ kind: "message", text: msg })}
           aria-label="Отправить выбранным"
         >
           <Send className="w-4 h-4" />
@@ -1047,27 +1126,42 @@ function download(base64: string, fileName: string, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
+function ExportPanel({ filter, scope }: { filter: CrmFilter; scope: string }) {
   const [format, setFormat] = useState<"xlsx" | "csv" | "vcf">("xlsx");
-  // Export by status: everyone (as filtered) or one of the four statuses.
-  const [access, setAccess] = useState<ClientAccess | "">(filter.access ?? "");
-  const base = { ...filter, access: undefined, limit: 1, offset: 0 };
+  // An explicit status (including all) belongs to this quick view only.
+  const [selection, setSelection] = useState<{
+    scope: string;
+    override?: OperatorClientAccess | "";
+  }>({ scope });
+  if (selection.scope !== scope) setSelection({ scope });
+  const access =
+    (selection.scope === scope ? selection.override : undefined) ?? filter.access ?? "";
+  const base = { ...filter, access: undefined, limit: undefined, offset: undefined };
   const counts = useQuery({
-    queryKey: ["crm-access-counts", base],
+    queryKey: ["crm-export-access-counts", base],
     queryFn: async () => {
-      const entries = await Promise.all(
-        CLIENT_ACCESS.map(async (a) => {
-          const r = await crmList({
-            data: { initData: initData(), filter: { ...base, access: a } },
-          });
-          return [a, r?.total ?? 0] as const;
-        }),
-      );
-      return Object.fromEntries(entries) as Record<ClientAccess, number>;
+      const payload = await crmExportAccessCounts({ data: { initData: initData(), filter: base } });
+      const byAccess = payload?.byAccess;
+      const sum = OPERATOR_CLIENT_ACCESS.reduce((total, key) => {
+        const count = byAccess?.[key];
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+          throw new Error("Не удалось подтвердить количество клиентов");
+        }
+        return total + count;
+      }, 0);
+      if (!Number.isSafeInteger(sum) || payload?.total !== sum) {
+        throw new Error("Не удалось подтвердить количество клиентов");
+      }
+      return payload;
     },
     staleTime: 30_000,
+    gcTime: 0,
   });
-  const total = counts.data ? CLIENT_ACCESS.reduce((t, a) => t + counts.data![a], 0) : count;
+  const byAccess = counts.isError ? undefined : counts.data?.byAccess;
+  const total = counts.isError ? undefined : counts.data?.total;
+  // The visible list may have a different status filter than this export.
+  const exportCount =
+    (access ? byAccess?.[access] : total) ?? (counts.isError ? "недоступно" : "…");
   const run = useMutation({
     mutationFn: (delivery: "download" | "telegram") =>
       crmExport({
@@ -1091,22 +1185,23 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
   return (
     <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
-        Выгрузятся клиенты по текущему поиску и фильтрам
-        {access ? ` со статусом «${ACCESS_LABEL[access]}»` : ""}:{" "}
-        <b className="text-ivory">{access ? (counts.data?.[access] ?? "…") : total}</b>. Все поля
-        карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
+        По текущему поиску и фильтрам найдено клиентов
+        {access ? ` со статусом «${OPERATOR_ACCESS_LABEL[access]}»` : ""}:{" "}
+        <b className="text-ivory" aria-live="polite">
+          {exportCount}
+        </b>
+        . Все поля карточки, статус доступа, заявки, оплаты и заметки. Каждая выгрузка записывается
+        в журнал.
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {(["", ...CLIENT_ACCESS] as const).map((a) => (
+        {(["", ...OPERATOR_CLIENT_ACCESS] as const).map((a) => (
           <button
             key={a || "all"}
-            onClick={() => setAccess(a)}
+            onClick={() => setSelection({ scope, override: a })}
             className={`${CHIP} ${access === a ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
           >
-            {a ? `${ACCESS_ICON[a]} ${ACCESS_LABEL[a]}` : "Все статусы"}
-            {counts.data && (
-              <span className="ml-1 text-ivory/50">{a ? counts.data[a] : total}</span>
-            )}
+            {a ? `${OPERATOR_ACCESS_ICON[a]} ${OPERATOR_ACCESS_LABEL[a]}` : "Все статусы"}
+            {byAccess && <span className="ml-1 text-ivory/50">{a ? byAccess[a] : total}</span>}
           </button>
         ))}
       </div>
@@ -1433,6 +1528,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+const cardBotLabel: Record<NonNullable<ClientCard["botReachability"]>, string> = {
+  active: "По последней проверке бот мог писать",
+  blocked: "Telegram подтвердил блокировку этого бота",
+  chat_not_found: "Telegram не нашёл чат с этим ботом",
+  deactivated: "Telegram сообщил, что аккаунт деактивирован",
+  agency_banned: "Доступ закрыт агентством",
+  no_link: "Telegram не привязан к карточке",
+  unknown: "Доступность не подтверждена",
+};
+
 function Overview({
   card,
   onChanged,
@@ -1592,13 +1697,7 @@ function Overview({
                 : `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
               : "нет"}
           </Row>
-          <Row label="Бот">
-            {c.bot_blocked_at
-              ? `🚫 заблокировал бота ${when(c.bot_blocked_at)}: сообщения не доходят`
-              : c.bot_started_at
-                ? `● активен, запущен ${when(c.bot_started_at)}`
-                : "не запускал: бот не может написать первым"}
-          </Row>
+          <Row label="Бот">{cardBotLabel[card.botReachability ?? "unknown"]}</Row>
           <Row label="Открытий приложения">{c.app_opens}</Row>
           <Row label="Сохранённых анкет">{c.favorites.length}</Row>
           <Row label="Уведомления">
