@@ -574,6 +574,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
     );
   const requests = openRows.filter((c) => !((c.leads_new ?? 0) > 0));
   const loading = waiting.isLoading || open.isLoading;
+  const emptyRows = unread.length === 0 && fresh.length === 0 && requests.length === 0;
   const [phrases, setPhrases] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
   const answering = useAnswering().data;
@@ -664,7 +665,20 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
         {phrases && <QuickRepliesEditor />}
       </div>
       {loading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
-      {!loading && unread.length === 0 && fresh.length === 0 && requests.length === 0 && (
+      {(waiting.isError || open.isError) && (
+        <div role="status" className="py-3 text-sm text-ivory/70">
+          Не все данные доступны. Показаны доступные сведения; список может быть устаревшим.
+        </div>
+      )}
+      {!waiting.isError && !open.isError && (waiting.fetchStatus === "paused" || open.fetchStatus === "paused") && (
+        <div role="status" className="py-3 text-sm text-ivory/70">
+          Проверка приостановлена. Доступные сведения могут быть устаревшими.
+        </div>
+      )}
+      {!loading && !waiting.isError && !open.isError && waiting.fetchStatus !== "paused" && open.fetchStatus !== "paused" && emptyRows && (waiting.isFetching || open.isFetching) && (
+        <div role="status" className="py-3 text-sm text-ivory/70">Проверяем новые данные…</div>
+      )}
+      {!loading && waiting.isSuccess && open.isSuccess && waiting.fetchStatus === "idle" && open.fetchStatus === "idle" && emptyRows && (
         <div className="py-10 text-center text-sm text-ivory/60">
           ✨ Никто не ждёт ответа. Новые сообщения и заявки появятся здесь сами.
         </div>
