@@ -32,6 +32,43 @@ describe.skipIf(!URL)("manager reply reachability receipts", () => {
     while (Date.now() <= start) await new Promise((resolve) => setTimeout(resolve, 1));
   }
 
+  it.each(["blocked", "active"] as const)(
+    "does not overwrite a newer same-bot observation with a late transformer %s receipt",
+    async (outcome) => {
+      const { deliveryStatus } = await import("@/bot/delivery-status");
+      const user = outcome === "blocked" ? 3110 : 3111;
+      const clientId = await client(user);
+      const handler = deliveryStatus({
+        onBlocked: (id, startedAt?: Date) =>
+          reach.observeBotReachability(123, id, "blocked", "telegram-api", new Date(), startedAt),
+        onActive: (id, startedAt?: Date) =>
+          reach.observeBotReachability(123, id, "active", "telegram-api", new Date(), startedAt),
+      });
+      const newer = outcome === "blocked" ? "active" : "blocked";
+      const receipt =
+        outcome === "blocked"
+          ? { ok: false as const, ...refused }
+          : { ok: true as const, result: { message_id: 41 } };
+      const provider = async () => {
+        await afterTick(Date.now());
+        await reach.observeBotReachability(123, user, newer, "telegram-update");
+        return receipt;
+      };
+      // The synthetic transport implements only sendMessage, not all grammY methods.
+      await expect(
+        handler(provider as Parameters<typeof handler>[0], "sendMessage", {
+          chat_id: user,
+          text: "synthetic",
+        }),
+      ).resolves.toBe(receipt);
+      const [row] = await db.sql()`SELECT state, source FROM bot_chat_reachability
+        WHERE bot_id = 123 AND tg_user_id = ${user}`;
+      expect(row).toMatchObject({ state: newer, source: "telegram-update" });
+      const [clientRow] = await db.sql()`SELECT bot_blocked_at FROM clients WHERE id = ${clientId}`;
+      expect(clientRow.bot_blocked_at !== null).toBe(newer === "blocked");
+    },
+  );
+
   it("does not cache a delayed block over a newer message from the same bot", async () => {
     const user = 3100;
     const clientId = await client(user);
@@ -138,11 +175,17 @@ describe.skipIf(!URL)("manager reply reachability receipts", () => {
     const { withGuestDeliveryBudget } = await import("@/bot/guest-delivery");
     const user = 3106;
     const clientId = await client(user);
-    const provider = vi.fn(async () => { throw refused; });
+    const provider = vi.fn(async () => {
+      throw refused;
+    });
     let release!: () => void;
     let acquired!: () => void;
-    const locked = new Promise<void>((resolve) => { acquired = resolve; });
-    const unlock = new Promise<void>((resolve) => { release = resolve; });
+    const locked = new Promise<void>((resolve) => {
+      acquired = resolve;
+    });
+    const unlock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const holder = db.sql().begin(async (tx) => {
       // SHARE permits the reachability SELECT, not the receipt's INSERT/UPDATE.
       await tx`LOCK TABLE bot_chat_reachability IN SHARE MODE`;

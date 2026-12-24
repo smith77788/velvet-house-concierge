@@ -41,9 +41,13 @@ const DELIVERY_METHODS = new Set([
 ]);
 
 type Hooks = {
-  onBlocked: (userId: number) => Promise<unknown>;
-  onActive: (userId: number) => Promise<unknown>;
-  onUnavailable?: (userId: number, state: "chat_not_found" | "deactivated") => Promise<unknown>;
+  onBlocked: (userId: number, attemptStartedAt: Date) => Promise<unknown>;
+  onActive: (userId: number, attemptStartedAt: Date) => Promise<unknown>;
+  onUnavailable?: (
+    userId: number,
+    state: "chat_not_found" | "deactivated",
+    attemptStartedAt: Date,
+  ) => Promise<unknown>;
   /** Ids already known as blocked, loaded once at start. */
   loadBlocked?: () => Promise<number[]>;
 };
@@ -52,6 +56,7 @@ type Hooks = {
  * No process-local block cache: another worker can observe an unblock. */
 export function deliveryStatus(hooks: Hooks): Transformer {
   return async (prev, method, payload, signal) => {
+    const attemptStartedAt = new Date();
     const res = await prev(method, payload, signal);
     const chatId = (payload as { chat_id?: unknown } | undefined)?.chat_id;
     // Positive ids are people; groups and channels are negative.
@@ -59,11 +64,11 @@ export function deliveryStatus(hooks: Hooks): Transformer {
     if (!res.ok) {
       // Only an explicit block stops the manager's reply and SLA alerts.
       const state = classifyDeliveryFailure(res.error_code, res.description);
-      if (state === "blocked") await hooks.onBlocked(chatId).catch(() => {});
+      if (state === "blocked") await hooks.onBlocked(chatId, attemptStartedAt).catch(() => {});
       else if (state === "chat_not_found" || state === "deactivated")
-        await hooks.onUnavailable?.(chatId, state).catch(() => {});
+        await hooks.onUnavailable?.(chatId, state, attemptStartedAt).catch(() => {});
     } else {
-      await hooks.onActive(chatId).catch(() => {});
+      await hooks.onActive(chatId, attemptStartedAt).catch(() => {});
     }
     return res;
   };

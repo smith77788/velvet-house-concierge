@@ -31,7 +31,7 @@ describe("deliveryStatus", () => {
     await call(blockedRes);
     await call(blockedRes);
     expect(onBlocked).toHaveBeenCalledTimes(2);
-    expect(onBlocked).toHaveBeenCalledWith(42);
+    expect(onBlocked).toHaveBeenCalledWith(42, expect.any(Date));
     expect(onActive).not.toHaveBeenCalled();
   });
 

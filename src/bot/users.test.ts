@@ -25,6 +25,7 @@ const row = {
   member_until: null,
   last_seen_at: "2026-11-10T00:00:00Z",
   notify_status: true,
+  bot_blocked_at: "2026-11-03T00:00:00Z", // legacy: no bot identity
 };
 const banned = { ...row, id: "22222222-2222-2222-2222-222222222222", status: "blocked" };
 
@@ -42,6 +43,9 @@ vi.mock("@/server/crm", async (orig) => ({
   }),
   clientRowById: async (id: string) => (id === banned.id ? banned : row),
 }));
+
+const botBlockedAt = vi.fn<(_user: number, bot: number) => Promise<Date | null>>(async () => null);
+vi.mock("@/server/bot-reachability", () => ({ botBlockedAt }));
 
 process.env.ADMIN_IDS = "5";
 const { registerUsers } = await import("./users");
@@ -109,6 +113,25 @@ describe("owner user management", () => {
     expect(card.text).toContain("Заявки: 3");
     const data = card.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
     expect(data).toContain(`usr:ban:${row.id}`);
+  });
+
+  it("does not treat an old unscoped timestamp as a confirmed block", async () => {
+    const { bot, calls } = harness();
+    await text(bot, 5, "/user ivan");
+    const card = last(calls, "sendMessage");
+    expect(card.text).not.toContain("Заблокировал бота");
+    expect(card.text).toContain("Блокировка этого бота не подтверждена");
+    expect(botBlockedAt).toHaveBeenLastCalledWith(777, 1);
+  });
+
+  it("uses only a block confirmed for the bot showing the card", async () => {
+    botBlockedAt.mockResolvedValueOnce(new Date("2026-12-01T00:00:00Z"));
+    const { bot, calls } = harness();
+    await press(bot, 5, `usr:card:${row.id}`);
+    const card = last(calls, "sendMessage");
+    expect(card.text).toContain("Заблокировал бота");
+    expect(card.text).toMatch(/01 дек/);
+    expect(botBlockedAt).toHaveBeenLastCalledWith(777, 1);
   });
 
   it("blocks a user and redraws the card as unblockable", async () => {
