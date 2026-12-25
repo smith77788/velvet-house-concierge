@@ -15,7 +15,8 @@ vi.mock("@/server/telegram-auth", () => ({
   requireOwner: vi.fn(),
   requirePerm: vi.fn(),
 }));
-vi.mock("@/server/db", () => ({ dbAvailable: () => true }));
+const dbState = vi.hoisted(() => ({ available: true }));
+vi.mock("@/server/db", () => ({ dbAvailable: () => dbState.available }));
 vi.mock("@/server/crm", () => ({
   CLIENT_RETENTION_KEY: "retention",
   DEFAULT_TEMPLATES: [],
@@ -24,12 +25,19 @@ vi.mock("@/server/crm", () => ({
   countClientAccess: vi.fn(),
   exportClients: vi.fn(),
   listClients: vi.fn(),
+  clientStats: vi.fn(),
   audit: vi.fn(),
 }));
 
-import { crmExport, crmExportAccessCounts, crmList } from "./crm.server";
+import { crmExport, crmExportAccessCounts, crmList, crmOverview } from "./crm.server";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
-import { clientsMatching, countClientAccess, exportClients, listClients } from "@/server/crm";
+import {
+  clientsMatching,
+  countClientAccess,
+  exportClients,
+  listClients,
+  clientStats,
+} from "@/server/crm";
 
 describe("CRM exports respect the current manager filter", () => {
   beforeEach(() => {
@@ -133,5 +141,37 @@ describe("operator list proves its permission before enabling bot evidence", () 
       crmList({ data: { initData: "unauthorized", filter: { access: "unconfirmed" } } }),
     ).rejects.toThrow("no leads permission");
     expect(listClients).not.toHaveBeenCalled();
+  });
+});
+
+describe("CRM unavailable database is not an empty directory", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(requirePerm).mockReturnValue({ id: 41, first_name: "Synthetic manager" });
+  });
+
+  it("rejects both directory and overview instead of returning zero", async () => {
+    dbState.available = false;
+    try {
+      await expect(crmList({ data: { initData: "manager", filter: {} } })).rejects.toThrow(
+        "База данных не подключена",
+      );
+      await expect(crmOverview({ data: { initData: "manager" } })).rejects.toThrow(
+        "База данных не подключена",
+      );
+      expect(listClients).not.toHaveBeenCalled();
+      expect(clientStats).not.toHaveBeenCalled();
+    } finally {
+      dbState.available = true;
+    }
+  });
+
+  it("still returns a confirmed empty directory for an available database", async () => {
+    vi.mocked(listClients).mockResolvedValue({ rows: [], total: 0 });
+    await expect(crmList({ data: { initData: "manager", filter: {} } })).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(requirePerm).toHaveBeenCalledExactlyOnceWith("manager", "leads");
   });
 });
