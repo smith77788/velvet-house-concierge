@@ -60,7 +60,7 @@ function setup() {
     } as Parameters<typeof registerRelay>[1],
   );
 
-  async function tap(data: string, manager = 90) {
+  async function tap(data: string, manager = 90, guestChat?: number) {
     const answer = vi.fn(async (_result?: unknown) => {});
     const reply = vi.fn(async (_text: string, _opts: unknown) => ({}));
     const calls = routes.flatMap(([route, cb]) => {
@@ -72,6 +72,8 @@ function setup() {
     await calls[0].cb({
       match: calls[0].match,
       from: { id: manager, first_name: "Manager" },
+      ...(guestChat !== undefined ? { chat: { type: "private", id: guestChat } } : {}),
+      editMessageReplyMarkup: async () => {},
       me: { id: 42, username: "fixture_bot" },
       api: { sendMessage: deps.sent },
       answerCallbackQuery: answer,
@@ -338,4 +340,25 @@ describe("manager reply diagnostics", () => {
       }
     },
   );
+});
+
+describe("guest controls after an operator intervention", () => {
+  it("rejects a legacy acceptance even from the actual guest; no agreement is stored", async () => {
+    const { tap } = setup();
+    const { answer, reply } = await tap("cc:ok:" + client, 123, 123);
+    expect(answer.mock.calls[0][0]).toMatchObject({
+      show_alert: true,
+      text: expect.stringContaining("устарела"),
+    });
+    expect(reply).not.toHaveBeenCalled();
+    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.sent).not.toHaveBeenCalled();
+  });
+  it("neutral detail choice asks the guest to type a question, never stores consent", async () => {
+    const { tap } = setup();
+    const { reply } = await tap("cc:details:" + client, 123, 123);
+    expect(reply.mock.calls[0][0]).toContain("уточнить");
+    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.sent).not.toHaveBeenCalled();
+  });
 });

@@ -28,14 +28,7 @@ import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
 import { receptionPlan, runReception } from "./ai-reception";
 import { answerTimingLine } from "@/server/request-receipt";
-import {
-  CHOICE_FOR_MANAGER,
-  CHOICE_RE,
-  choiceText,
-  moveChoices,
-  openRequestOf,
-  replyKeyboardFor,
-} from "./client-choices";
+import { CHOICE_RE, choiceText, moveChoices, replyKeyboardFor } from "./client-choices";
 import {
   DEFAULT_TEMPLATES,
   parseTemplates,
@@ -717,6 +710,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       client.id,
       await storedGuestLang(guestChat),
       managerLinkKeyboard(ctx.message, opts.webAppUrl),
+      info.text,
     );
     let viaUsername: string | undefined;
     try {
@@ -750,7 +744,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       ok = false;
       deliveryError = e;
@@ -988,19 +982,36 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
   // The guest's one-tap answer under a manager's reply (src/bot/client-choices.ts).
   bot.callbackQuery(CHOICE_RE, async (ctx: any) => {
-    const [, choice, clientId] = ctx.match as [string, "ok" | "date" | "ask", string];
+    const [, choice, clientId] = ctx.match as [string, "ok" | "details" | "date" | "ask", string];
     const lang = botLocale(ctx.from?.language_code);
     const brief = await clientBrief(clientId).catch(() => null);
-    if (!brief || Number(brief.tg_user_id) !== ctx.from?.id)
+    if (
+      !brief ||
+      Number(brief.tg_user_id) !== ctx.from?.id ||
+      ctx.chat?.type !== "private" ||
+      ctx.chat?.id !== ctx.from.id
+    )
       return ctx.answerCallbackQuery({ text: choiceText(lang, "notYours") });
+    // Old affirmative buttons never constituted an owner-confirmed offer.
+    // Do not turn a click on one into agreement with the latest lead.
+    if (choice === "ok") {
+      await ctx.answerCallbackQuery({ text: choiceText(lang, "stale"), show_alert: true });
+      await ctx
+        .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
+        .catch(() => undefined);
+      return;
+    }
     await ctx.answerCallbackQuery();
+    // Remove only the tapped message, not another bot's/latest message.
     await ctx
       .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
       .catch(() => undefined);
-    void moveChoices(ctx.api, ctx.chat.id, null, false);
-    if (choice !== "ok") {
-      // The guest's typed answer reaches the managers like any message.
-      await ctx.reply(choiceText(lang, choice === "date" ? "datePrompt" : "askPrompt"), {
+    await ctx.reply(
+      choiceText(
+        lang,
+        choice === "date" ? "datePrompt" : choice === "details" ? "detailsPrompt" : "askPrompt",
+      ),
+      {
         reply_markup: {
           force_reply: true,
           input_field_placeholder: choiceText(
@@ -1008,37 +1019,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
             choice === "date" ? "datePlaceholder" : "askPlaceholder",
           ),
         },
-      });
-      return;
-    }
-    const request = await openRequestOf(clientId);
-    const text = CHOICE_FOR_MANAGER.ok + (request?.about ? ` (${request.about})` : "");
-    await storeMessage({
-      clientId,
-      botId: ctx.me.id,
-      direction: "in",
-      text,
-      media: null,
-      fileId: null,
-    }).catch((e) => console.error("[relay] storing guest choice failed:", e));
-    const name = brief.display_name || ctx.from.first_name || "гость";
-    const card =
-      `💬 <b>${esc(name)}</b>` +
-      (ctx.from.username ? ` @${esc(ctx.from.username)}` : "") +
-      ` · <code>${ctx.from.id}</code>\n\n<b>${esc(text)}</b>\n` +
-      "<i>Клиент нажал кнопку под вашим ответом. Подтвердите детали.</i>";
-    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief.direct_allowed_at);
-    for (const adminId of adminIdsWith("leads")) {
-      enqueueDelivery("guest choice", async () => {
-        const sent = await withTimeout<any>(
-          ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
-          TELEGRAM_CALL_TIMEOUT_MS,
-          "guest choice",
-        );
-        await rememberRelay(adminId, sent.message_id, clientId);
-      });
-    }
-    await ctx.reply(choiceText(lang, "okSent"));
+      },
+    );
   });
 
   // The guest corrected a message the concierge already has (a time, a date,
@@ -1266,6 +1248,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId,
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
+      text,
     );
     // Claim after async reads and before the first delivery admission.
     if (aiPreviews.get(key) !== preview || preview.expiresAt <= Date.now())
@@ -1289,7 +1272,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       deliveryError = e;
       logManagerReplyFailure("ai_suggestion", e);
@@ -1457,6 +1440,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId,
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
+      text,
     );
     // Claim the exact preview just before admission. Concurrent callbacks
     // can finish the reads above, but only one may initiate a delivery.
@@ -1480,7 +1464,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       logManagerReplyFailure("quick_reply", e);
       deliveryError = e;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   aiMayAnswer,
+  receptionDraftKey,
   buildReceptionPrompt,
   decide,
   emptyBooking,
@@ -78,6 +79,40 @@ describe("AI reception", () => {
     // A manager answered an hour ago: their conversation.
     expect(aiMayAnswer(state(), new Date("2026-11-24T11:00:00Z"), now)).toBe(false);
     expect(aiMayAnswer(state(), new Date("2026-11-24T08:00:00Z"), now)).toBe(true);
+  });
+
+  it("a newer manual answer invalidates an old AI proposal even after the quiet timer", () => {
+    const now = new Date("2026-11-24T20:00:00Z");
+    const updatedAt = new Date("2026-11-24T10:00:00Z");
+    expect(aiMayAnswer(state({ updatedAt }), new Date("2026-11-24T11:00:00Z"), now)).toBe(false);
+    expect(aiMayAnswer(state({ updatedAt }), new Date("2026-11-24T10:00:00Z"), now)).toBe(false);
+    expect(aiMayAnswer(state({ updatedAt }), new Date("2026-11-24T08:00:00Z"), now)).toBe(true);
+  });
+
+  it("binds the approval card to the exact saved draft revision and text", () => {
+    const key = receptionDraftKey(
+      "11111111-1111-4111-8111-111111111111",
+      "2026-11-24 10:00:00.123456+00",
+      "Детали",
+    );
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    expect(
+      Buffer.byteLength("rc:send:11111111-1111-4111-8111-111111111111:" + key),
+    ).toBeLessThanOrEqual(64);
+    expect(
+      receptionDraftKey(
+        "11111111-1111-4111-8111-111111111111",
+        "2026-11-24 10:00:00.123457+00",
+        "Детали",
+      ),
+    ).not.toBe(key);
+    expect(
+      receptionDraftKey(
+        "11111111-1111-4111-8111-111111111111",
+        "2026-11-24 10:00:00.123456+00",
+        "Другая дата",
+      ),
+    ).not.toBe(key);
   });
 
   it("tells the model the rules, the catalogue and what to ask next", () => {

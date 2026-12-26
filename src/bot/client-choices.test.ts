@@ -15,10 +15,14 @@ const ID = "0b5c2c1e-1b2a-4c3d-9e8f-0123456789ab";
 describe("guest one-tap answers", () => {
   beforeEach(() => resetChoices());
 
-  it("offers three answers whose data fits Telegram and the handler", () => {
+  it("offers three neutral answers, not a confirmation", () => {
     const kb = choiceKeyboard("ru", ID);
     const buttons = kb.inline_keyboard.flat() as { text: string; callback_data: string }[];
-    expect(buttons.map((b) => b.text)).toEqual(["✅ Подходит", "📅 Другая дата", "❓ Есть вопрос"]);
+    expect(buttons.map((b) => b.text)).toEqual([
+      "💬 Уточнить детали",
+      "📅 Другая дата",
+      "❓ Есть вопрос",
+    ]);
     for (const b of buttons) {
       expect(Buffer.byteLength(b.callback_data)).toBeLessThanOrEqual(64);
       expect(CHOICE_RE.test(b.callback_data)).toBe(true);
@@ -33,6 +37,28 @@ describe("guest one-tap answers", () => {
 
   it("no database, no open request: no answers", async () => {
     expect(await replyKeyboardFor(ID, "ru", undefined)).toBeUndefined();
+  });
+
+  it("an operator's refusal can only offer a neutral question without an open request", async () => {
+    const kb = await replyKeyboardFor(ID, "ru", undefined, "Нет, эта дата не подходит.");
+    expect(kb?.inline_keyboard.flat().map((b) => b.text)).toEqual(["❓ Есть вопрос"]);
+    expect(
+      choiceKeyboard("ru", ID)
+        .inline_keyboard.flat()
+        .map((b) => b.text),
+    ).not.toContain("✅ Подходит");
+  });
+
+  it("keeps independent message ids for different bots in the same guest chat", async () => {
+    const api = { editMessageReplyMarkup: vi.fn(async () => true) };
+    await moveChoices(api, 5, 10, true, 1);
+    await moveChoices(api, 5, 20, true, 2);
+    expect(api.editMessageReplyMarkup).not.toHaveBeenCalled();
+    await moveChoices(api, 5, 11, true, 1);
+    expect(api.editMessageReplyMarkup).toHaveBeenCalledOnce();
+    expect(api.editMessageReplyMarkup).toHaveBeenCalledWith(5, 10, {
+      reply_markup: { inline_keyboard: [] },
+    });
   });
 
   it("only the latest manager message keeps the answers", async () => {

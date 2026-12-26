@@ -237,16 +237,29 @@ export async function sendToClient(
   clientId: string,
   text: string,
   author: string,
+  options: { operatorChoices?: boolean } = {},
 ): Promise<{ ok: boolean; reason?: string }> {
   const c = await clientBrief(clientId);
   if (!c?.tg_user_id)
     return { ok: false, reason: "У клиента нет Telegram — написать через бота нельзя" };
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) return { ok: false, reason: "BOT_TOKEN не задан" };
+  const markup = options.operatorChoices
+    ? await Promise.all([import("@/bot/client-choices"), import("@/bot/guest-lang")]).then(
+        async ([{ replyKeyboardFor }, { storedGuestLang }]) =>
+          replyKeyboardFor(clientId, await storedGuestLang(Number(c.tg_user_id)), undefined, text),
+      )
+    : undefined;
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(quietBody("sendMessage", { chat_id: Number(c.tg_user_id), text })),
+    body: JSON.stringify(
+      quietBody("sendMessage", {
+        chat_id: Number(c.tg_user_id),
+        text,
+        ...(markup ? { reply_markup: markup } : {}),
+      }),
+    ),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
   const ok = !!res?.ok;
