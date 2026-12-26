@@ -28,7 +28,14 @@ import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
 import { receptionPlan, runReception } from "./ai-reception";
 import { answerTimingLine } from "@/server/request-receipt";
-import { CHOICE_RE, choiceText, moveChoices, replyKeyboardFor } from "./client-choices";
+import {
+  CHOICE_RE,
+  choiceReceipt,
+  claimChoiceReceipt,
+  choiceText,
+  moveChoices,
+  replyKeyboardFor,
+} from "./client-choices";
 import {
   DEFAULT_TEMPLATES,
   parseTemplates,
@@ -521,6 +528,16 @@ function isChoices(kb: InlineKeyboard | undefined): boolean {
     .some((b: any) => String(b.callback_data ?? "").startsWith("cc:"));
 }
 
+/** Display exactly what was attached, only after Telegram accepted the message. */
+function attachedButtons(kb: InlineKeyboard | undefined): string {
+  const labels =
+    kb?.inline_keyboard
+      .flat()
+      .map((b) => b.text)
+      .filter(Boolean) ?? [];
+  return labels.length ? "Кнопки под сообщением: " + labels.join(" · ") : "";
+}
+
 /** "@login" or the first name: how other managers see who answered. */
 function managerLabel(from: { username?: string; first_name?: string }): string {
   return from.username ? `@${from.username}` : from.first_name || "менеджер";
@@ -769,6 +786,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         TELEGRAM_CALL_TIMEOUT_MS,
         "reply reaction",
       ).catch(() => ctx.reply("✅ Отправлено клиенту."));
+      const buttons = attachedButtons(markup);
+      if (buttons)
+        await ctx
+          .reply(buttons, { reply_parameters: { message_id: ctx.message.message_id } })
+          .catch(() => undefined);
       if (viaUsername)
         await ctx
           .reply(
@@ -992,20 +1014,51 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       ctx.chat?.id !== ctx.from.id
     )
       return ctx.answerCallbackQuery({ text: choiceText(lang, "notYours") });
-    // Old affirmative buttons never constituted an owner-confirmed offer.
-    // Do not turn a click on one into agreement with the latest lead.
-    if (choice === "ok") {
+    // Only the actual Telegram message/markup is evidence of what was tapped.
+    // A legacy affirmative button is never evidence of agreement with a current request.
+    const receipt = choiceReceipt(
+      ctx.callbackQuery?.message,
+      ctx.callbackQuery?.data,
+      ctx.me.id,
+      ctx.from.id,
+    );
+    if (choice === "ok" || !receipt) {
       await ctx.answerCallbackQuery({ text: choiceText(lang, "stale"), show_alert: true });
-      await ctx
-        .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
-        .catch(() => undefined);
-      return;
+    } else {
+      await ctx.answerCallbackQuery();
     }
-    await ctx.answerCallbackQuery();
-    // Remove only the tapped message, not another bot's/latest message.
-    await ctx
-      .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
-      .catch(() => undefined);
+    // If Telegram did not supply the original button, do not report a click or
+    // alter another message. Editing only the tapped markup is a best-effort
+    // consumption fence; no repeat notice on failed or uncertain edit.
+    if (!receipt || !claimChoiceReceipt(ctx.me.id, ctx.from.id, receipt.messageId)) return;
+    let removed = false;
+    try {
+      await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+      removed = true;
+    } catch {
+      /* another tap or unavailable message; no duplicate notice */
+    }
+    if (!removed) return;
+    const name = brief.display_name || ctx.from.first_name || "гость";
+    const card =
+      `ℹ️ <b>${esc(name)}</b> нажал кнопку:\n<b>${esc(receipt.label)}</b>\n` +
+      `Под сообщением #${receipt.messageId}: ${receipt.excerpt ? `«${esc(receipt.excerpt)}»` : "без текста"}\n` +
+      (choice === "ok"
+        ? "<i>Устаревшая кнопка. Ничего не подтверждено.</i>"
+        : "<i>Это нажатие кнопки, не подтверждение даты или заявки.</i>");
+    // Keep the same permitted private manager recipients as the old relay;
+    // this is an informational receipt, not a synthetic guest message or action.
+    // Do not retry a notice whose delivery is uncertain.
+    await Promise.all(
+      adminIdsWith("leads").map(async (adminId) => {
+        await withTimeout(
+          ctx.api.sendMessage(adminId, card, { parse_mode: "HTML" }),
+          TELEGRAM_CALL_TIMEOUT_MS,
+          "guest choice receipt",
+        ).catch(() => undefined);
+      }),
+    );
+    if (choice === "ok") return;
     await ctx.reply(
       choiceText(
         lang,
@@ -1296,7 +1349,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     await ctx
       .editMessageText(
-        `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}`,
+        `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}${attachedButtons(markup) ? "\n\n" + esc(attachedButtons(markup)) : ""}`,
         {
           parse_mode: "HTML",
         },
@@ -1490,9 +1543,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     const name = c.display_name || "без имени";
     await ctx
-      .editMessageText(`✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}`, {
-        parse_mode: "HTML",
-      })
+      .editMessageText(
+        `✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}${attachedButtons(markup) ? "\n\n" + esc(attachedButtons(markup)) : ""}`,
+        {
+          parse_mode: "HTML",
+        },
+      )
       .catch(() => {});
     notifyOtherManagers(ctx.api, ctx.from.id, who, name, text);
   });

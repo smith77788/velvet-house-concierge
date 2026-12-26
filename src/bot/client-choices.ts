@@ -12,7 +12,7 @@ const T = {
   ru: {
     ok: "✅ Подходит",
     details: "💬 Уточнить детали",
-    stale: "Кнопка подтверждения устарела. Напишите менеджеру, какие детали хотите обсудить.",
+    stale: "Кнопка устарела. Напишите менеджеру напрямую.",
     detailsPrompt: "Напишите, какие детали хотите уточнить — менеджер ответит здесь.",
     date: "📅 Другая дата",
     ask: "❓ Есть вопрос",
@@ -26,7 +26,7 @@ const T = {
   en: {
     ok: "✅ Works for me",
     details: "💬 Discuss details",
-    stale: "This confirmation button has expired. Write to the manager to discuss the details.",
+    stale: "This button has expired. Write to the manager directly.",
     detailsPrompt: "Tell us which details you want to clarify — the manager will reply here.",
     date: "📅 Another date",
     ask: "❓ I have a question",
@@ -41,7 +41,7 @@ const T = {
   ar: {
     ok: "✅ مناسب",
     details: "💬 ناقش التفاصيل",
-    stale: "انتهت صلاحية زر التأكيد. اكتب إلى المدير لمناقشة التفاصيل.",
+    stale: "انتهت صلاحية الزر. اكتب إلى المدير مباشرة.",
     detailsPrompt: "اكتب التفاصيل التي تريد توضيحها وسيجيبك المدير هنا.",
     date: "📅 موعد آخر",
     ask: "❓ لدي سؤال",
@@ -80,6 +80,60 @@ export function choiceKeyboard(
 
 // Keep matching old buttons so they fail closed rather than falling through.
 export const CHOICE_RE = /^cc:(ok|details|date|ask):([0-9a-f-]{36})$/;
+
+/** Telegram's callback data alone does not identify the actual displayed button.
+ * Accept a receipt only when the accessible original bot message carries that exact button. */
+export function choiceReceipt(
+  message: unknown,
+  data: unknown,
+  botId: number,
+  guestId: number,
+): { messageId: number; label: string; excerpt: string | null } | null {
+  if (!message || typeof message !== "object" || typeof data !== "string" || !CHOICE_RE.test(data))
+    return null;
+  const m = message as {
+    message_id?: number;
+    date?: number;
+    from?: { id?: number };
+    chat?: { id?: number; type?: string };
+    text?: string;
+    caption?: string;
+    reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string; text?: string }>> };
+  };
+  if (
+    !Number.isSafeInteger(m.message_id) ||
+    !m.message_id ||
+    m.message_id < 1 ||
+    !m.date ||
+    m.from?.id !== botId ||
+    m.chat?.id !== guestId ||
+    m.chat.type !== "private"
+  )
+    return null;
+  const rows = m.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows) || rows.some((row) => !Array.isArray(row))) return null;
+  const matches = rows.flat().filter((button) => button?.callback_data === data);
+  if (matches.length !== 1 || typeof matches[0].text !== "string" || !matches[0].text.trim())
+    return null;
+  const text = typeof m.text === "string" ? m.text : typeof m.caption === "string" ? m.caption : "";
+  const excerpt = text.length > 240 ? text.slice(0, 240) + "…" : text;
+  return { messageId: m.message_id, label: matches[0].text, excerpt: excerpt || null };
+}
+
+// One process-level admission per original message, even if two callbacks
+// arrive before Telegram has removed the keyboard. The edit is the additional
+// best-effort fence across workers/restarts; there is no durable delivery claim.
+const claimedChoices = new Set<string>();
+export function claimChoiceReceipt(botId: number, guestId: number, messageId: number): boolean {
+  const key = `${botId}:${guestId}:${messageId}`;
+  if (claimedChoices.has(key)) return false;
+  if (claimedChoices.size >= 20_000) {
+    const oldest = claimedChoices.values().next().value;
+    if (oldest !== undefined) claimedChoices.delete(oldest);
+  }
+  claimedChoices.add(key);
+  return true;
+}
 
 /** The client's latest open request, if any: "Анна · moscow · 2026-11-24". */
 export async function openRequestOf(
@@ -170,4 +224,5 @@ export async function moveChoices(
 /** For tests. */
 export function resetChoices(): void {
   lastWithChoices.clear();
+  claimedChoices.clear();
 }
