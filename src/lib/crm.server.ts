@@ -408,7 +408,9 @@ export const crmSendMessage = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
     needDb();
-    const sent = await sendToClient(data.id, data.text, actorName(admin));
+    const sent = await sendToClient(data.id, data.text, actorName(admin), {
+      operatorChoices: true,
+    });
     clearAnswering(data.id, admin.id);
     return sent;
   });

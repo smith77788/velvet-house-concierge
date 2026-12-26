@@ -4,11 +4,13 @@ import { BRAND } from "@/lib/site";
 import { addEvent } from "@/server/crm";
 import { recentMessages } from "@/server/crm-plus";
 import { dbAvailable, getSettings, listProfiles, sql } from "@/server/db";
-import { clientBrief, isManagerAnswer, sendToClient, storeMessage } from "@/server/dialogs";
+import { clientBrief, sendToClient, storeMessage } from "@/server/dialogs";
 import { changeLeadStatus, deliverInquiry, escapeHtml as esc } from "@/server/inquiry";
 import {
   aiMayAnswer,
   bookingSummary,
+  claimReceptionDraft,
+  receptionDraftKey,
   loadState,
   moveStage,
   receptionTurn,
@@ -90,11 +92,14 @@ export async function receptionPlan(
 }
 
 async function lastManagerAnswer(clientId: string): Promise<Date | null> {
-  const msgs = await recentMessages(clientId, 20);
-  const last = [...msgs]
-    .reverse()
-    .find((m) => isManagerAnswer({ ...m, direction: m.direction as "in" | "out" }));
-  return last ? new Date(last.created_at) : null;
+  // Do not lose the human's last answer just because twenty later incoming
+  // messages pushed it out of the AI's transcript window.
+  const [row] = await sql()<{ at: Date | string | null }[]>`
+    SELECT MAX(created_at) AS at FROM client_messages
+    WHERE client_id = ${clientId} AND direction = 'out' AND delivered
+      AND author IS NOT NULL AND author NOT IN ('бот','CRM','система')`;
+  if (!row) throw new Error("Manager authority unavailable");
+  return row.at ? new Date(row.at) : null;
 }
 
 async function catalogue(): Promise<{ list: Catalogue; ids: Map<string, string> }> {
@@ -318,10 +323,12 @@ async function fileLead(
   return res.leadId ?? null;
 }
 
-const draftKb = (clientId: string) =>
-  new InlineKeyboard()
-    .text("📤 Отправить", `rc:send:${clientId}`)
-    .text("✖️ Не надо", `rc:drop:${clientId}`);
+const draftKb = (clientId: string, revision: string, text: string) => {
+  const key = receptionDraftKey(clientId, revision, text);
+  return new InlineKeyboard()
+    .text("📤 Отправить", `rc:send:${clientId}:${key}`)
+    .text("✖️ Не надо", `rc:drop:${clientId}:${key}`);
+};
 
 /**
  * One guest message for the AI. `fallbackAck` is relay.ts's usual
@@ -352,6 +359,32 @@ async function receptionTurnFor(
   let state = await loadState(clientId);
   const who = esc(guest.first_name || "гость") + (guest.username ? ` @${esc(guest.username)}` : "");
 
+  // The cheap admission check ran before this turn was queued. Recheck the
+  // current mode and human authority before any model call and after it returns.
+  const managerAt = await lastManagerAnswer(clientId).catch(() => undefined);
+  if (
+    !settings.enabled ||
+    settings.modes.reception !== plan ||
+    managerAt === undefined ||
+    !aiMayAnswer(state, managerAt)
+  )
+    return;
+  const stillCurrent = async () => {
+    try {
+      const [current, mode] = await Promise.all([
+        lastManagerAnswer(clientId),
+        readAiStaffSettings(),
+      ]);
+      return (
+        mode.enabled &&
+        mode.modes.reception === plan &&
+        current?.getTime() === managerAt?.getTime() &&
+        aiMayAnswer(state, current)
+      );
+    } catch {
+      return false;
+    }
+  };
   // A screenshot or a receipt while we wait for the money: a person checks it.
   if (input.media && state.stage === "await_payment") {
     await toManagers(
@@ -365,7 +398,8 @@ async function receptionTurnFor(
     );
     const t = TEXT.proofThanks[en(guest) ? "en" : "ru"];
     // In «draft» mode relay.ts has already acknowledged the guest.
-    if (plan === "auto") await toGuest(api, clientId, guest.id, t, input.progressMessageId);
+    if (plan === "auto" && (await stillCurrent()))
+      await toGuest(api, clientId, guest.id, t, input.progressMessageId);
     return;
   }
   if (!input.text) return void (plan === "auto" && fallbackAck());
@@ -379,6 +413,7 @@ async function receptionTurnFor(
   const raw = await getSettings().catch(() => ({}) as Record<string, string>);
   const brand = raw.brand_name?.trim() || BRAND.name;
   const cat = await catalogue();
+  if (!(await stillCurrent())) return;
   const turn = await receptionTurn({
     clientId,
     settings,
@@ -391,11 +426,40 @@ async function receptionTurnFor(
       : quoteFor(cat.list, state.booking, settings.depositPercent),
   });
   if (!turn.ok) {
-    if (plan === "auto") fallbackAck();
+    if (plan === "auto" && (await stillCurrent())) fallbackAck();
     return;
   }
+  if (!(await stillCurrent())) return;
   const step = turn.step;
-  let next: ReceptionState = step.state;
+  // A proposed reply must not file a request or send payment details before
+  // a human has reviewed it. A model's confirmation is not a manager's approval.
+  if (plan === "draft") {
+    const pendingReply = (
+      step.fileLead
+        ? en(guest)
+          ? "The manager will confirm the date and details separately."
+          : "Менеджер подтвердит дату и детали отдельно."
+        : step.reply
+    ).slice(0, 1000);
+    const draft = {
+      ...step.state,
+      // Retain collected details, but a draft never promotes the request
+      // to booked or changes the lead as a side effect of model output.
+      stage: step.fileLead ? state.stage : step.state.stage,
+      leadId: state.leadId,
+      pendingReply,
+    };
+    const revision = await saveState(draft);
+    if (!(await stillCurrent())) return;
+    await toManagers(
+      api,
+      `🤖 ${esc(settings.name)} предлагает ответ для ${who}:\n\n${esc(pendingReply)}`,
+      draftKb(clientId, revision, pendingReply),
+      true,
+    );
+    return;
+  }
+  let next: ReceptionState = { ...step.state, pendingReply: "" };
 
   if (step.fileLead) {
     next.leadId = await fileLead(guest, next.booking, cat.ids, settings, clientId).catch((e) => {
@@ -404,23 +468,14 @@ async function receptionTurnFor(
     });
   }
 
-  if (plan === "auto") {
-    await toGuest(api, clientId, guest.id, step.reply, input.progressMessageId);
-    await toManagers(
-      api,
-      `🤖 ${esc(settings.name)} → ${who}:\n<i>${esc(step.reply)}</i>`,
-      undefined,
-      true,
-    );
-  } else {
-    next = { ...next, pendingReply: step.reply };
-    await toManagers(
-      api,
-      `🤖 ${esc(settings.name)} предлагает ответ для ${who}:\n\n${esc(step.reply)}`,
-      draftKb(clientId),
-      true,
-    );
-  }
+  if (!(await stillCurrent())) return;
+  await toGuest(api, clientId, guest.id, step.reply, input.progressMessageId);
+  await toManagers(
+    api,
+    `🤖 ${esc(settings.name)} → ${who}:\n<i>${esc(step.reply)}</i>`,
+    undefined,
+    true,
+  );
 
   if (step.handoff)
     await toManagers(api, `🙋 <b>${who}</b> просит живого менеджера. ИИ замолчал на 12 часов.`);
@@ -428,7 +483,8 @@ async function receptionTurnFor(
   if (step.fileLead) {
     const cashier = settings.modes.cashier;
     const pay = await paymentFor(next.booking, settings, en(guest) ? "en" : "ru");
-    if (cashier === "auto" && hasPayment(settings) && plan === "auto") {
+    if (!(await stillCurrent())) return;
+    if (cashier === "auto" && hasPayment(settings)) {
       if (
         await sendPayment(
           api,
@@ -455,7 +511,7 @@ async function receptionTurnFor(
       );
     }
   }
-  await saveState(next);
+  if (await stillCurrent()) await saveState(next);
 }
 
 /** Buttons under the reception's messages to managers. */
@@ -464,15 +520,17 @@ export function registerAiReception(bot: Bot): void {
   const actor = (f: { username?: string; first_name?: string }) =>
     f.username ? `@${f.username}` : f.first_name || "менеджер";
 
-  bot.callbackQuery(/^rc:(send|drop):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^rc:(send|drop):([0-9a-f-]{36})(?::([0-9a-f]{16}))?$/, async (ctx) => {
     if (!may(ctx.from?.id))
       return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
-    const [, act, clientId] = ctx.match;
+    const [, act, clientId, key] = ctx.match;
     const state = await loadState(clientId);
-    if (!state.pendingReply)
-      return void (await ctx.answerCallbackQuery({ text: "Ответ уже отправлен или устарел." }));
+    const claimed = !!key && (await claimReceptionDraft(state, key).catch(() => false));
+    if (!claimed)
+      return void (await ctx.answerCallbackQuery({
+        text: "Ответ уже отправлен или устарел. Проверьте диалог.",
+      }));
     const text = state.pendingReply;
-    await saveState({ ...state, pendingReply: "" });
     if (act === "drop") {
       await ctx.answerCallbackQuery({ text: "Убрано" });
       return void (await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {}));

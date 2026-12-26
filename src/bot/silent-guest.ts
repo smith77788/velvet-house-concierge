@@ -12,17 +12,17 @@ const T = {
   ru: {
     head: "✦ Ваша заявка всё ещё открыта.",
     about: (what: string) => `Запрос: <b>${what}</b>`,
-    ask: "Скажите одним нажатием, в силе ли договорённость: менеджер закрепит дату или подберёт другой вариант. Если передумали, тоже скажите — мы просто закроем заявку.",
+    ask: "Если заявка актуальна, напишите менеджеру, какие детали уточнить. Дата требует отдельного подтверждения менеджером. Если передумали, скажите — мы закроем заявку.",
   },
   en: {
     head: "✦ Your request is still open.",
     about: (what: string) => `Request: <b>${what}</b>`,
-    ask: "One tap tells us where you stand: the manager will hold the date or suggest another option. Changed your mind? Say so and we'll simply close the request.",
+    ask: "If your request is still relevant, tell the manager which details to clarify. The manager must confirm the date separately. Changed your mind? Tell us and we'll close the request.",
   },
   ar: {
     head: "✦ طلبك ما زال مفتوحًا.",
     about: (what: string) => `الطلب: <b>${what}</b>`,
-    ask: "بضغطة واحدة أخبرنا بموقفك: سيثبّت المدير الموعد أو يقترح خيارًا آخر. غيّرت رأيك؟ أخبرنا وسنغلق الطلب ببساطة.",
+    ask: "إذا كان طلبك لا يزال قائمًا، اكتب للمدير التفاصيل التي تريد توضيحها. يجب أن يؤكد المدير الموعد بشكل منفصل. غيّرت رأيك؟ أخبرنا وسنغلق الطلب.",
   },
 } satisfies Record<Lang, unknown>;
 

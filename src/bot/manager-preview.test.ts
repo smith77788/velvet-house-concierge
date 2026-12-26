@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { registerRelay } from "./relay";
+import { resetChoices } from "./client-choices";
 import type { Bot } from "grammy";
 import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 
@@ -9,6 +10,8 @@ const deps = vi.hoisted(() => ({
   context: vi.fn(),
   sent: vi.fn(async () => ({ message_id: 7 })),
   store: vi.fn(async () => {}),
+  admins: vi.fn((): number[] => []),
+  keyboard: vi.fn<() => unknown>(() => undefined),
 }));
 vi.mock("@/server/concierge-ai", () => ({ suggestReplies: deps.suggest, translateText: vi.fn() }));
 vi.mock("@/server/dialogs", () => ({
@@ -26,11 +29,11 @@ vi.mock("@/server/db", async (importOriginal) => ({
   getSettings: deps.settings,
   dbAvailable: () => true,
 }));
-vi.mock("@/server/telegram-auth", () => ({ adminIdsWith: () => [] }));
+vi.mock("@/server/telegram-auth", () => ({ adminIdsWith: deps.admins }));
 vi.mock("./guest-lang", () => ({ storedGuestLang: async () => "en" }));
 vi.mock("./client-choices", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  replyKeyboardFor: async () => undefined,
+  replyKeyboardFor: async () => deps.keyboard(),
   moveChoices: async () => {},
 }));
 
@@ -52,6 +55,9 @@ function setup() {
   deps.context.mockReset();
   deps.sent.mockReset().mockResolvedValue({ message_id: 7 });
   deps.store.mockClear();
+  deps.admins.mockReset().mockReturnValue([]);
+  resetChoices();
+  deps.keyboard.mockReset().mockReturnValue(undefined);
   registerRelay(
     stub as unknown as Bot,
     {
@@ -60,7 +66,13 @@ function setup() {
     } as Parameters<typeof registerRelay>[1],
   );
 
-  async function tap(data: string, manager = 90) {
+  async function tap(
+    data: string,
+    manager = 90,
+    guestChat?: number,
+    source?: unknown,
+    edit: () => Promise<void> = async () => {},
+  ) {
     const answer = vi.fn(async (_result?: unknown) => {});
     const reply = vi.fn(async (_text: string, _opts: unknown) => ({}));
     const calls = routes.flatMap(([route, cb]) => {
@@ -72,6 +84,9 @@ function setup() {
     await calls[0].cb({
       match: calls[0].match,
       from: { id: manager, first_name: "Manager" },
+      ...(guestChat !== undefined ? { chat: { type: "private", id: guestChat } } : {}),
+      callbackQuery: { data, message: source },
+      editMessageReplyMarkup: edit,
       me: { id: 42, username: "fixture_bot" },
       api: { sendMessage: deps.sent },
       answerCallbackQuery: answer,
@@ -104,6 +119,7 @@ function setup() {
     return { callback, shown: reply.mock.calls[0][0] };
   }
   async function direct() {
+    const reply = vi.fn(async (_text: string, _opts?: unknown) => ({}));
     await messageRoutes[0](
       {
         from: { id: 90, first_name: "Manager" },
@@ -111,12 +127,13 @@ function setup() {
         message: { text: "Answer", message_id: 43, reply_to_message: { message_id: 42 } },
         me: { id: 42, username: "fixture_bot" },
         api: { copyMessage: deps.sent, setMessageReaction: async () => {} },
-        reply: async () => {},
+        reply,
       },
       () => {
         throw new Error("direct manager reply fell through");
       },
     );
+    return reply;
   }
   return { tap, preview, quick, direct };
 }
@@ -338,4 +355,77 @@ describe("manager reply diagnostics", () => {
       }
     },
   );
+});
+
+describe("guest controls after an operator intervention", () => {
+  const source = (data: string, text = "Нет, дата не подходит", label = "💬 Уточнить детали") => ({
+    message_id: 42,
+    date: 123,
+    from: { id: 42 },
+    chat: { type: "private", id: 123 },
+    text,
+    reply_markup: { inline_keyboard: [[{ callback_data: data, text: label }]] },
+  });
+  it("rejects a legacy acceptance even from the actual guest; no agreement is stored", async () => {
+    const { tap } = setup();
+    const { answer, reply } = await tap("cc:ok:" + client, 123, 123);
+    expect(answer.mock.calls[0][0]).toMatchObject({
+      show_alert: true,
+      text: expect.stringContaining("устарела"),
+    });
+    expect(reply).not.toHaveBeenCalled();
+    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.sent).not.toHaveBeenCalled();
+  });
+  it("neutral detail choice asks the guest to type a question, never stores consent", async () => {
+    const { tap } = setup();
+    const data = "cc:details:" + client;
+    const { reply } = await tap(data, 123, 123, source(data));
+    expect(reply.mock.calls[0][0]).toContain("уточнить");
+    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.sent).not.toHaveBeenCalled();
+  });
+  it("reports the actual button and refusal text without inventing any agreement", async () => {
+    const { tap } = setup();
+    deps.admins.mockReturnValue([90]);
+    const data = "cc:ok:" + client;
+    await tap(data, 123, 123, source(data, "Нет, <дата> не подходит", "✅ Подходит"));
+    await tap(data, 123, 123, source(data, "Нет, <дата> не подходит", "✅ Подходит"));
+    expect(deps.sent).toHaveBeenCalledTimes(1);
+    expect(deps.sent).toHaveBeenCalledWith(90, expect.stringContaining("✅ Подходит"), {
+      parse_mode: "HTML",
+    });
+    const text = (deps.sent.mock.calls[0] as unknown[])[1];
+    expect(text).toContain("Нет, &lt;дата&gt; не подходит");
+    expect(text).toContain("сообщением #42");
+    expect(text).toContain("Ничего не подтверждено");
+    expect(deps.store).not.toHaveBeenCalled();
+  });
+  it("does not report a forged or inaccessible button or repeat an uncertain edit", async () => {
+    const { tap } = setup();
+    deps.admins.mockReturnValue([90]);
+    const data = "cc:details:" + client;
+    await tap(data, 123, 123, source("cc:ask:" + client));
+    await tap(data, 123, 123, { ...source(data), date: 0 });
+    await tap(data, 123, 123, source(data), async () => {
+      throw Error("already removed");
+    });
+    expect(deps.sent).not.toHaveBeenCalled();
+    expect(deps.store).not.toHaveBeenCalled();
+  });
+  it("shows the operator the buttons actually attached to a delivered reply", async () => {
+    const bot = setup();
+    deps.keyboard.mockReturnValue({
+      inline_keyboard: [
+        [{ text: "💬 Уточнить детали", callback_data: "cc:details:" + client }],
+        [{ text: "❓ Есть вопрос", callback_data: "cc:ask:" + client }],
+      ],
+    });
+    const reply = await bot.direct();
+    expect(reply).toHaveBeenCalledWith(
+      "Кнопки под сообщением: 💬 Уточнить детали · ❓ Есть вопрос",
+      { reply_parameters: { message_id: 43 } },
+    );
+    expect(deps.store).toHaveBeenCalledWith(expect.objectContaining({ delivered: true }));
+  });
 });

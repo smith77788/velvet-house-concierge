@@ -1,20 +1,19 @@
 import { InlineKeyboard } from "grammy";
 import { dbAvailable, sql } from "@/server/db";
 
-// One-tap answers for the guest under the manager's latest reply while a
-// request is open. A cautious guest who has just been told the rate used to
-// have to type an answer, and many simply went quiet; now «✅ Подходит»,
-// «📅 Другая дата» and «❓ Есть вопрос» are one tap away. Only the latest
-// manager message carries them, so the chat does not fill with buttons.
-//
-// Callback data: "cc:<ok|date|ask>:<client id>".
+// Neutral navigation under a human operator's message. A free-text answer
+// is not a verified offer: these buttons never record agreement or a booking.
+// Legacy cc:ok callbacks are explicitly retired by the handler.
 
 type Lang = "ru" | "en" | "ar";
-export type ClientChoice = "ok" | "date" | "ask";
+export type ClientChoice = "ok" | "details" | "date" | "ask";
 
 const T = {
   ru: {
     ok: "✅ Подходит",
+    details: "💬 Уточнить детали",
+    stale: "Кнопка устарела. Напишите менеджеру напрямую.",
+    detailsPrompt: "Напишите, какие детали хотите уточнить — менеджер ответит здесь.",
     date: "📅 Другая дата",
     ask: "❓ Есть вопрос",
     okSent: "✦ Отлично, передал менеджеру. Он подтвердит детали здесь, в этом чате.",
@@ -26,6 +25,9 @@ const T = {
   },
   en: {
     ok: "✅ Works for me",
+    details: "💬 Discuss details",
+    stale: "This button has expired. Write to the manager directly.",
+    detailsPrompt: "Tell us which details you want to clarify — the manager will reply here.",
     date: "📅 Another date",
     ask: "❓ I have a question",
     okSent:
@@ -38,6 +40,9 @@ const T = {
   },
   ar: {
     ok: "✅ مناسب",
+    details: "💬 ناقش التفاصيل",
+    stale: "انتهت صلاحية الزر. اكتب إلى المدير مباشرة.",
+    detailsPrompt: "اكتب التفاصيل التي تريد توضيحها وسيجيبك المدير هنا.",
     date: "📅 موعد آخر",
     ask: "❓ لدي سؤال",
     okSent: "✦ ممتاز، أبلغت المدير. سيؤكد التفاصيل هنا في هذه المحادثة.",
@@ -55,21 +60,80 @@ export function choiceText(lang: Lang, key: keyof (typeof T)["ru"]): string {
 
 /** What the managers see in the conversation when the guest taps. */
 export const CHOICE_FOR_MANAGER: Record<ClientChoice, string> = {
-  ok: "✅ Подходит, подтверждаю",
+  ok: "✅ Подходит, подтверждаю", // historical analytics only
+  details: "💬 Хочу уточнить детали",
   date: "📅 Хочу другую дату",
   ask: "❓ Есть вопрос",
 };
 
-export function choiceKeyboard(lang: Lang, clientId: string): InlineKeyboard {
+export function choiceKeyboard(
+  lang: Lang,
+  clientId: string,
+  hasOpenRequest = true,
+): InlineKeyboard {
   const t = T[lang];
-  return new InlineKeyboard()
-    .text(t.ok, `cc:ok:${clientId}`)
-    .text(t.date, `cc:date:${clientId}`)
-    .row()
-    .text(t.ask, `cc:ask:${clientId}`);
+  const kb = new InlineKeyboard();
+  if (hasOpenRequest)
+    kb.text(t.details, `cc:details:${clientId}`).text(t.date, `cc:date:${clientId}`).row();
+  return kb.text(t.ask, `cc:ask:${clientId}`);
 }
 
-export const CHOICE_RE = /^cc:(ok|date|ask):([0-9a-f-]{36})$/;
+// Keep matching old buttons so they fail closed rather than falling through.
+export const CHOICE_RE = /^cc:(ok|details|date|ask):([0-9a-f-]{36})$/;
+
+/** Telegram's callback data alone does not identify the actual displayed button.
+ * Accept a receipt only when the accessible original bot message carries that exact button. */
+export function choiceReceipt(
+  message: unknown,
+  data: unknown,
+  botId: number,
+  guestId: number,
+): { messageId: number; label: string; excerpt: string | null } | null {
+  if (!message || typeof message !== "object" || typeof data !== "string" || !CHOICE_RE.test(data))
+    return null;
+  const m = message as {
+    message_id?: number;
+    date?: number;
+    from?: { id?: number };
+    chat?: { id?: number; type?: string };
+    text?: string;
+    caption?: string;
+    reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string; text?: string }>> };
+  };
+  if (
+    !Number.isSafeInteger(m.message_id) ||
+    !m.message_id ||
+    m.message_id < 1 ||
+    !m.date ||
+    m.from?.id !== botId ||
+    m.chat?.id !== guestId ||
+    m.chat.type !== "private"
+  )
+    return null;
+  const rows = m.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows) || rows.some((row) => !Array.isArray(row))) return null;
+  const matches = rows.flat().filter((button) => button?.callback_data === data);
+  if (matches.length !== 1 || typeof matches[0].text !== "string" || !matches[0].text.trim())
+    return null;
+  const text = typeof m.text === "string" ? m.text : typeof m.caption === "string" ? m.caption : "";
+  const excerpt = text.length > 240 ? text.slice(0, 240) + "…" : text;
+  return { messageId: m.message_id, label: matches[0].text, excerpt: excerpt || null };
+}
+
+// One process-level admission per original message, even if two callbacks
+// arrive before Telegram has removed the keyboard. The edit is the additional
+// best-effort fence across workers/restarts; there is no durable delivery claim.
+const claimedChoices = new Set<string>();
+export function claimChoiceReceipt(botId: number, guestId: number, messageId: number): boolean {
+  const key = `${botId}:${guestId}:${messageId}`;
+  if (claimedChoices.has(key)) return false;
+  if (claimedChoices.size >= 20_000) {
+    const oldest = claimedChoices.values().next().value;
+    if (oldest !== undefined) claimedChoices.delete(oldest);
+  }
+  claimedChoices.add(key);
+  return true;
+}
 
 /** The client's latest open request, if any: "Анна · moscow · 2026-11-24". */
 export async function openRequestOf(
@@ -120,13 +184,18 @@ export async function replyKeyboardFor(
   clientId: string,
   lang: Lang,
   link: InlineKeyboard | undefined,
+  operatorText?: string,
 ): Promise<InlineKeyboard | undefined> {
   if (link) return link;
-  return (await openRequestOf(clientId)) ? choiceKeyboard(lang, clientId) : undefined;
+  const open = await openRequestOf(clientId);
+  if (open) return choiceKeyboard(lang, clientId);
+  // An operator can answer a client before a lead exists; a question is
+  // always safe. Date navigation requires an actual open request.
+  return operatorText !== undefined ? choiceKeyboard(lang, clientId, false) : undefined;
 }
 
 // The guest's chat → the message that carries the choices now.
-const lastWithChoices = new Map<number, number>();
+const lastWithChoices = new Map<string, number>();
 
 /**
  * Remember the message that now carries the choices and take them off the
@@ -139,10 +208,12 @@ export async function moveChoices(
   chatId: number,
   messageId: number | null,
   hasChoices: boolean,
+  botId = 0,
 ): Promise<void> {
-  const prev = lastWithChoices.get(chatId);
-  if (hasChoices && messageId) lastWithChoices.set(chatId, messageId);
-  else lastWithChoices.delete(chatId);
+  const key = `${botId}:${chatId}`;
+  const prev = lastWithChoices.get(key);
+  if (hasChoices && messageId) lastWithChoices.set(key, messageId);
+  else lastWithChoices.delete(key);
   if (lastWithChoices.size > 20_000) lastWithChoices.clear();
   if (prev && prev !== messageId)
     await api
@@ -153,4 +224,5 @@ export async function moveChoices(
 /** For tests. */
 export function resetChoices(): void {
   lastWithChoices.clear();
+  claimedChoices.clear();
 }
