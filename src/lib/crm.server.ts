@@ -106,7 +106,7 @@ export const crmList = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.extend({ filter: filterSchema }).parse(d))
   .handler(async ({ data }): Promise<{ rows: ClientRow[]; total: number }> => {
     const admin = requirePerm(data.initData, "leads");
-    if (!dbAvailable()) return { rows: [], total: 0 };
+    needDb();
     const { mine, ...filter } = data.filter;
     return await listClients(mine ? { ...filter, managerId: admin.id } : filter, {
       primaryBotStatus: true,
@@ -119,17 +119,7 @@ export const crmOverview = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<CrmOverview> => {
     const admin = requirePerm(data.initData, "leads");
-    if (!dbAvailable())
-      return {
-        total: 0,
-        newWeek: 0,
-        activeMonth: 0,
-        withOpenLeads: 0,
-        unreadClients: 0,
-        tags: [],
-        sources: [],
-        retentionDays: 0,
-      };
+    needDb();
     void touchAdmin(admin);
     const [stats, settings] = await Promise.all([clientStats(), getSettings()]);
     return { ...stats, retentionDays: Math.floor(Number(settings[CLIENT_RETENTION_KEY] || 0)) };

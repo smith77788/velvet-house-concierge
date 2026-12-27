@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { currentBulkSelection, sameBulkSnapshot, type BulkSelection } from "./crm-bulk-selection";
+import { directoryReadState, validDirectoryPage } from "./crm-directory-read";
 import { VaultThread } from "./VaultThread";
 import { DealBox } from "./DealsPanel";
 import { CardVersions, DuplicatePairs } from "./ContactsTools";
@@ -262,7 +263,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       });
       // A reply without the list (e.g. while the server restarts after a
       // deploy) is a failed load to retry, not a page that crashes the admin.
-      if (!page || !Array.isArray(page.rows)) throw new Error("Список клиентов не загрузился");
+      if (!validDirectoryPage(page, pageParam)) throw new Error("Список клиентов не загрузился");
       return page;
     },
     getNextPageParam: (last, pages) => {
@@ -272,7 +273,8 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
     refetchInterval: 30_000,
   });
   const rows = list.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
-  const selectionReady = q === dq && !!list.data && !list.isPlaceholderData && !list.isError;
+  const readState = directoryReadState(list, q === dq);
+  const selectionReady = readState === "ready";
   const visibleIds = new Set(rows.map((row) => row.id));
   const current = currentBulkSelection(
     selection,
@@ -295,8 +297,14 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       return { scope: selectionScope, ids };
     });
   };
-  const total = list.data?.pages[0]?.total ?? 0;
+  const total = list.data?.pages[0]?.total;
   const ov = overview.data;
+  const readLabel = readState === "ready" ? `Найдено: ${total}`
+    : readState === "error" ? "Список клиентов недоступен"
+    : readState === "paused" ? "Загрузка приостановлена — ждём соединения"
+    : readState === "pending-search" ? "Уточняем поиск…"
+    : readState === "checking" ? "Проверяем список…"
+    : "Загрузка…";
 
   return (
     <div className="space-y-3">
@@ -328,6 +336,11 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
         ))}
       </div>
 
+      {(overview.isError || overview.fetchStatus === "paused") && (
+        <div role="status" className="text-[11px] text-ivory/60">
+          Сводка недоступна{ov ? " — показаны прежние значения" : ""}
+        </div>
+      )}
       <div className="relative">
         <Search className="w-4 h-4 text-ivory/60 absolute left-3 top-1/2 -translate-y-1/2" />
         <input
@@ -475,13 +488,17 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       {panel === "import" && <ImportPanel />}
       {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
 
-      <div className="text-[11px] text-ivory/50">
-        {list.isLoading ? "Загрузка…" : `Найдено: ${total}`}
+      <div role="status" className="text-[11px] text-ivory/50">
+        {readLabel}
+        {readState !== "ready" && rows.length > 0 && " · показаны прежние результаты"}
       </div>
+      {readState === "error" && (
+        <button className={`${BTN} w-full`} onClick={() => void list.refetch()}>Повторить</button>
+      )}
 
-      {!list.isLoading && rows.length === 0 && (
+      {readState === "ready" && rows.length === 0 && (
         <div className="py-10 text-center text-sm text-ivory/60">
-          {dq || quick !== "all"
+          {dq || quick !== "all" || status || tag || source
             ? "Никого не нашлось. Попробуйте другой запрос или фильтр."
             : "Клиентов пока нет. Они появятся, как только кто-то откроет бота, приложение или оставит заявку."}
         </div>
@@ -502,7 +519,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       {list.hasNextPage && (
         <button
           className={`${BTN} w-full`}
-          disabled={list.isFetchingNextPage}
+          disabled={readState !== "ready" || list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
         >
           {list.isFetchingNextPage ? "Загрузка…" : "Показать ещё"}
