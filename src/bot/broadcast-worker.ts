@@ -2,7 +2,7 @@ import { InlineKeyboard, type Api } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml } from "@/server/inquiry";
 import { guestHoursNow } from "@/server/reminders";
-import { isUnreachableError, isBotBlockedError } from "./delivery-status";
+import { isNoPrivateChatError, isUnreachableError, isBotBlockedError } from "./delivery-status";
 import { recordBotError } from "./status";
 import type { BroadcastButton, BroadcastRow, BroadcastSummary } from "@/server/broadcast";
 
@@ -12,7 +12,8 @@ import type { BroadcastButton, BroadcastRow, BroadcastSummary } from "@/server/b
 // out by flood-retry. Each person is marked sent / blocked / failed in the
 // database as it goes, so a restart continues where it stopped and nobody gets
 // the message twice. A person who blocked the bot is counted and skipped; the
-// broadcast never stops because of them. Sends only during the guests' day
+// broadcast never stops because of them. A person who only opened the Mini App
+// (no private chat with the bot) gets the text in their in-app chat instead. Sends only during the guests' day
 // (11:00–21:00 Moscow); a broadcast queued at night waits for the morning.
 
 export const OPT_OUT = "bc:optout";
@@ -49,6 +50,7 @@ export function summaryText(b: BroadcastSummary): string {
     `Доставлено: <b>${b.sent}</b> из ${b.total}`,
     `Заблокировали бота: ${b.blocked}`,
   ];
+  if (b.inApp) lines.splice(3, 0, `В приложение (не нажимали «Старт»): <b>${b.inApp}</b>`);
   if (b.skipped) lines.push(`Пропущено (стоп-лист): ${b.skipped}`);
   if (b.failed) lines.push(`Ошибок: ${b.failed}`);
   lines.push("", "Заявки и оплаты от получателей видны в админке, вкладка «Рассылки».");
@@ -95,6 +97,14 @@ export async function workBroadcasts(api: Api, webAppUrl: string): Promise<void>
           await m.markRecipient(b.id, id, "sent");
           void logBotMessage(id, b.text).catch(() => {});
         } catch (e) {
+          if (isNoPrivateChatError(e)) {
+            // Never pressed «Start»: Telegram keeps the bot out of their chat.
+            // The text waits in the app's manager chat, shown with a badge.
+            await logBotMessage(id, b.text, false);
+            await m.markRecipient(b.id, id, "in_app");
+            await sleep(SEND_GAP_MS);
+            continue;
+          }
           // Blocked status itself is written by deliveryStatus on the bot's API.
           const outcome = isBotBlockedError(e) || isUnreachableError(e) ? "blocked" : "failed";
           await m.markRecipient(b.id, id, outcome, (e as Error).message);

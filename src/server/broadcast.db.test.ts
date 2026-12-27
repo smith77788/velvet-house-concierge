@@ -24,7 +24,7 @@ describe.skipIf(!BASE)("broadcasts (real DB)", () => {
     await client(1); // the owner: never a recipient
     await client(10, { city: "moscow" });
     await client(11);
-    await client(12, { started: false }); // never opened the bot
+    await client(12, { started: false }); // opened only the Mini App
     await client(13);
     await client(14);
   });
@@ -46,9 +46,9 @@ describe.skipIf(!BASE)("broadcasts (real DB)", () => {
     await b.markBotBlocked(13);
   });
 
-  it("reaches only people who opened the bot, did not block it and did not opt out", async () => {
+  it("reaches people who opened the bot or the app, did not block it and did not opt out", async () => {
     await b.optOutBroadcasts(14);
-    expect((await b.audienceIds({ segment: "all" })).sort()).toEqual([10, 11]);
+    expect((await b.audienceIds({ segment: "all" })).sort()).toEqual([10, 11, 12]);
     expect(await b.audienceIds({ segment: "all", city: "moscow" })).toEqual([10]);
     expect(await b.audienceIds({ segment: "news" })).toEqual([]);
     const base = await b.botBaseCounts();
@@ -63,7 +63,7 @@ describe.skipIf(!BASE)("broadcasts (real DB)", () => {
       createdBy: "@owner",
       createdById: 1,
     });
-    expect(created.total).toBe(2);
+    expect(created.total).toBe(3);
     await expect(
       b.createBroadcast({
         text: "Ещё",
@@ -77,12 +77,20 @@ describe.skipIf(!BASE)("broadcasts (real DB)", () => {
     expect(active?.id).toBe(created.id);
     expect(active?.status).toBe("running");
     const ids = await b.pendingRecipients(created.id);
-    expect(ids).toEqual([10, 11]);
+    expect(ids).toEqual([10, 11, 12]);
     await b.markRecipient(created.id, 10, "sent");
     await b.markRecipient(created.id, 11, "blocked", "Forbidden: bot was blocked by the user");
+    await b.markRecipient(created.id, 12, "in_app");
     expect(await b.pendingRecipients(created.id)).toEqual([]);
     const done = await b.finishBroadcast(created.id);
-    expect(done).toMatchObject({ status: "done", sent: 1, blocked: 1, failed: 0, total: 2 });
+    expect(done).toMatchObject({
+      status: "done",
+      sent: 1,
+      inApp: 1,
+      blocked: 1,
+      failed: 0,
+      total: 3,
+    });
     expect(await b.activeBroadcast()).toBeNull();
   });
 

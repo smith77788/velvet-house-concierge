@@ -1,6 +1,6 @@
 import { Bot, GrammyError, HttpError } from "grammy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { registerNewUserActions } from "./new-user";
+import { IN_APP_ALERT, registerNewUserActions } from "./new-user";
 
 const { send, client } = vi.hoisted(() => ({ send: vi.fn(), client: vi.fn() }));
 vi.mock("@/server/db", async (original) => ({
@@ -69,7 +69,6 @@ describe("new user operator delivery receipts", () => {
   });
 
   it.each([
-    [400, "Bad Request: chat not found", "Причина недоступности не подтверждена.", false],
     [403, "Forbidden: bot was blocked by the user", "Подтверждена блокировка этого бота.", true],
     [403, "Forbidden: user is deactivated", "Аккаунт клиента деактивирован.", false],
     [403, "Forbidden: privacy settings", "Блокировка не подтверждена.", false],
@@ -85,6 +84,17 @@ describe("new user operator delivery receipts", () => {
     if (blocked) expect(edit?.text).toContain("Клиент заблокировал бота");
     else expect(edit).toBeUndefined();
   });
+
+  it.each(["hi", "help"] as const)(
+    "saves %s in the app when the bot has no private chat",
+    async (action) => {
+      send.mockRejectedValueOnce(telegramFailure(400, "Bad Request: chat not found"));
+      const calls = await tap(action);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(calls.find((x) => x.method === "answerCallbackQuery")?.text).toBe(IN_APP_ALERT);
+      expect(calls.find((x) => x.method === "editMessageText")?.text).toContain("в приложении");
+    },
+  );
 
   it("falls back once without the button after its definitive rejection", async () => {
     send.mockRejectedValueOnce(telegramFailure(400, "Bad Request: BUTTON_TYPE_INVALID"));

@@ -42,7 +42,7 @@ export function deliveryFailureText(error: unknown, botUsername?: string): strin
   if (kind === "blocked")
     return `Есть подтверждение блокировки ${bot}. Доставка через других ботов не подтверждена. Ответ сохранён.`;
   if (kind === "chat_not_found")
-    return `Telegram не дал доступ к чату для ${bot}. Причина недоступности не подтверждена. Ответ сохранён.`;
+    return `Telegram не дал доступ к чату для ${bot}. Причина недоступности не подтверждена. Ответ сохранён и ждёт клиента в приложении («Чаты» → менеджер).`;
   if (kind === "deactivated")
     return "Аккаунт клиента удалён или деактивирован. Ответ сохранён в карточке.";
   if (kind === "temporary")

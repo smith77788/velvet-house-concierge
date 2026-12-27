@@ -156,7 +156,7 @@ export function BroadcastPanel() {
           <Stat label="Активны" value={d.base.active} tone="text-emerald-300" />
           <Stat label="Заблокировали бота" value={d.base.blocked} tone="text-rose-300" />
           <Stat label="Отписались от рассылок" value={d.base.optedOut} />
-          <Stat label="Не открывали бота" value={d.base.never} />
+          <Stat label="Только приложение (получат в нём)" value={d.base.never} />
         </div>
         <p className="mt-2 text-[0.75rem] text-ink-muted">
           Заблокировали: {pct(d.base.blocked, d.base.active + d.base.blocked)} от тех, кто открывал
@@ -166,7 +166,7 @@ export function BroadcastPanel() {
 
       <Section
         title="Новая рассылка"
-        hint="Одно сообщение тем, кто сам открывал бота. Под ним всегда есть кнопка «Не присылать рассылки». Бот отправляет спокойно, около 15 сообщений в секунду, только с 11:00 до 21:00 по Москве: запущенная вечером рассылка продолжится утром."
+        hint="Одно сообщение всем, кто открывал бота или приложение. Кто открыл только приложение по кнопке из поста и не нажимал «Старт», того Telegram не пускает в личку: такой человек найдёт сообщение в приложении, в чате с менеджером, со значком на вкладке «Чаты». Под сообщением в Telegram всегда есть кнопка «Не присылать рассылки». Бот отправляет спокойно, около 15 сообщений в секунду, только с 11:00 до 21:00 по Москве: запущенная вечером рассылка продолжится утром."
       >
         {!d.botReady && (
           <p className="mb-3 text-sm text-amber-300">
@@ -269,7 +269,7 @@ export function BroadcastPanel() {
           <ul className="space-y-2">
             {d.list.map((b) => {
               const st = STATUS[b.status] ?? STATUS.done;
-              const done = b.sent + b.blocked + b.failed + b.skipped;
+              const done = b.sent + (b.inApp ?? 0) + b.blocked + b.failed + b.skipped;
               return (
                 <li key={b.id} className="rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -296,6 +296,7 @@ export function BroadcastPanel() {
                       ? `Отправлено ${nf.format(done)} из ${nf.format(b.total)} · `
                       : ""}
                     Доставлено <b>{nf.format(b.sent)}</b>
+                    {b.inApp ? ` · в приложение ${nf.format(b.inApp)}` : ""}
                     {" · "}заблокировали бота {nf.format(b.blocked)}
                     {b.failed ? ` · ошибок ${nf.format(b.failed)}` : ""}
                     {b.skipped ? ` · пропущено ${nf.format(b.skipped)}` : ""}
@@ -305,7 +306,7 @@ export function BroadcastPanel() {
                     <b>{nf.format(b.payments)}</b>
                     <span className="text-ink-muted">
                       {" "}
-                      · {pct(b.requests, b.sent)} откликнулись
+                      · {pct(b.requests, b.sent + (b.inApp ?? 0))} откликнулись
                     </span>
                   </p>
                 </li>
