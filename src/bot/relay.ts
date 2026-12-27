@@ -29,11 +29,11 @@ import { storedGuestLang } from "./guest-lang";
 import { receptionPlan, runReception } from "./ai-reception";
 import { answerTimingLine } from "@/server/request-receipt";
 import {
-  CHOICE_FOR_MANAGER,
   CHOICE_RE,
+  choiceReceipt,
+  claimChoiceReceipt,
   choiceText,
   moveChoices,
-  openRequestOf,
   replyKeyboardFor,
 } from "./client-choices";
 import {
@@ -528,6 +528,16 @@ function isChoices(kb: InlineKeyboard | undefined): boolean {
     .some((b: any) => String(b.callback_data ?? "").startsWith("cc:"));
 }
 
+/** Display exactly what was attached, only after Telegram accepted the message. */
+function attachedButtons(kb: InlineKeyboard | undefined): string {
+  const labels =
+    kb?.inline_keyboard
+      .flat()
+      .map((b) => b.text)
+      .filter(Boolean) ?? [];
+  return labels.length ? "Кнопки под сообщением: " + labels.join(" · ") : "";
+}
+
 /** "@login" or the first name: how other managers see who answered. */
 function managerLabel(from: { username?: string; first_name?: string }): string {
   return from.username ? `@${from.username}` : from.first_name || "менеджер";
@@ -717,6 +727,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       client.id,
       await storedGuestLang(guestChat),
       managerLinkKeyboard(ctx.message, opts.webAppUrl),
+      info.text,
     );
     let viaUsername: string | undefined;
     try {
@@ -750,7 +761,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       ok = false;
       deliveryError = e;
@@ -775,6 +786,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         TELEGRAM_CALL_TIMEOUT_MS,
         "reply reaction",
       ).catch(() => ctx.reply("✅ Отправлено клиенту."));
+      const buttons = attachedButtons(markup);
+      if (buttons)
+        await ctx
+          .reply(buttons, { reply_parameters: { message_id: ctx.message.message_id } })
+          .catch(() => undefined);
       if (viaUsername)
         await ctx
           .reply(
@@ -988,19 +1004,67 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
   // The guest's one-tap answer under a manager's reply (src/bot/client-choices.ts).
   bot.callbackQuery(CHOICE_RE, async (ctx: any) => {
-    const [, choice, clientId] = ctx.match as [string, "ok" | "date" | "ask", string];
+    const [, choice, clientId] = ctx.match as [string, "ok" | "details" | "date" | "ask", string];
     const lang = botLocale(ctx.from?.language_code);
     const brief = await clientBrief(clientId).catch(() => null);
-    if (!brief || Number(brief.tg_user_id) !== ctx.from?.id)
+    if (
+      !brief ||
+      Number(brief.tg_user_id) !== ctx.from?.id ||
+      ctx.chat?.type !== "private" ||
+      ctx.chat?.id !== ctx.from.id
+    )
       return ctx.answerCallbackQuery({ text: choiceText(lang, "notYours") });
-    await ctx.answerCallbackQuery();
-    await ctx
-      .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
-      .catch(() => undefined);
-    void moveChoices(ctx.api, ctx.chat.id, null, false);
-    if (choice !== "ok") {
-      // The guest's typed answer reaches the managers like any message.
-      await ctx.reply(choiceText(lang, choice === "date" ? "datePrompt" : "askPrompt"), {
+    // Only the actual Telegram message/markup is evidence of what was tapped.
+    // A legacy affirmative button is never evidence of agreement with a current request.
+    const receipt = choiceReceipt(
+      ctx.callbackQuery?.message,
+      ctx.callbackQuery?.data,
+      ctx.me.id,
+      ctx.from.id,
+    );
+    if (choice === "ok" || !receipt) {
+      await ctx.answerCallbackQuery({ text: choiceText(lang, "stale"), show_alert: true });
+    } else {
+      await ctx.answerCallbackQuery();
+    }
+    // If Telegram did not supply the original button, do not report a click or
+    // alter another message. Editing only the tapped markup is a best-effort
+    // consumption fence; no repeat notice on failed or uncertain edit.
+    if (!receipt || !claimChoiceReceipt(ctx.me.id, ctx.from.id, receipt.messageId)) return;
+    let removed = false;
+    try {
+      await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+      removed = true;
+    } catch {
+      /* another tap or unavailable message; no duplicate notice */
+    }
+    if (!removed) return;
+    const name = brief.display_name || ctx.from.first_name || "гость";
+    const card =
+      `ℹ️ <b>${esc(name)}</b> нажал кнопку:\n<b>${esc(receipt.label)}</b>\n` +
+      `Под сообщением #${receipt.messageId}: ${receipt.excerpt ? `«${esc(receipt.excerpt)}»` : "без текста"}\n` +
+      (choice === "ok"
+        ? "<i>Устаревшая кнопка. Ничего не подтверждено.</i>"
+        : "<i>Это нажатие кнопки, не подтверждение даты или заявки.</i>");
+    // Keep the same permitted private manager recipients as the old relay;
+    // this is an informational receipt, not a synthetic guest message or action.
+    // Do not retry a notice whose delivery is uncertain.
+    await Promise.all(
+      adminIdsWith("leads").map(async (adminId) => {
+        await withTimeout(
+          ctx.api.sendMessage(adminId, card, { parse_mode: "HTML" }),
+          TELEGRAM_CALL_TIMEOUT_MS,
+          "guest choice receipt",
+        ).catch(() => undefined);
+      }),
+    );
+    if (choice === "ok") return;
+    await ctx.reply(
+      choiceText(
+        lang,
+        choice === "date" ? "datePrompt" : choice === "details" ? "detailsPrompt" : "askPrompt",
+      ),
+      {
         reply_markup: {
           force_reply: true,
           input_field_placeholder: choiceText(
@@ -1008,37 +1072,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
             choice === "date" ? "datePlaceholder" : "askPlaceholder",
           ),
         },
-      });
-      return;
-    }
-    const request = await openRequestOf(clientId);
-    const text = CHOICE_FOR_MANAGER.ok + (request?.about ? ` (${request.about})` : "");
-    await storeMessage({
-      clientId,
-      botId: ctx.me.id,
-      direction: "in",
-      text,
-      media: null,
-      fileId: null,
-    }).catch((e) => console.error("[relay] storing guest choice failed:", e));
-    const name = brief.display_name || ctx.from.first_name || "гость";
-    const card =
-      `💬 <b>${esc(name)}</b>` +
-      (ctx.from.username ? ` @${esc(ctx.from.username)}` : "") +
-      ` · <code>${ctx.from.id}</code>\n\n<b>${esc(text)}</b>\n` +
-      "<i>Клиент нажал кнопку под вашим ответом. Подтвердите детали.</i>";
-    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief.direct_allowed_at);
-    for (const adminId of adminIdsWith("leads")) {
-      enqueueDelivery("guest choice", async () => {
-        const sent = await withTimeout<any>(
-          ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
-          TELEGRAM_CALL_TIMEOUT_MS,
-          "guest choice",
-        );
-        await rememberRelay(adminId, sent.message_id, clientId);
-      });
-    }
-    await ctx.reply(choiceText(lang, "okSent"));
+      },
+    );
   });
 
   // The guest corrected a message the concierge already has (a time, a date,
@@ -1266,6 +1301,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId,
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
+      text,
     );
     // Claim after async reads and before the first delivery admission.
     if (aiPreviews.get(key) !== preview || preview.expiresAt <= Date.now())
@@ -1289,7 +1325,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       deliveryError = e;
       logManagerReplyFailure("ai_suggestion", e);
@@ -1313,7 +1349,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     await ctx
       .editMessageText(
-        `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}`,
+        `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}${attachedButtons(markup) ? "\n\n" + esc(attachedButtons(markup)) : ""}`,
         {
           parse_mode: "HTML",
         },
@@ -1457,6 +1493,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId,
       await storedGuestLang(guestChat),
       managerLinkKeyboard({ text }, opts.webAppUrl),
+      text,
     );
     // Claim the exact preview just before admission. Concurrent callbacks
     // can finish the reads above, but only one may initiate a delivery.
@@ -1480,7 +1517,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       );
       sentId = delivery.sent.message_id;
       viaUsername = viaOtherBot(delivery, ctx.me.id);
-      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup));
+      void moveChoices(delivery.api, guestChat, sentId, isChoices(markup), delivery.botId);
     } catch (e) {
       logManagerReplyFailure("quick_reply", e);
       deliveryError = e;
@@ -1506,9 +1543,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     });
     const name = c.display_name || "без имени";
     await ctx
-      .editMessageText(`✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}`, {
-        parse_mode: "HTML",
-      })
+      .editMessageText(
+        `✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}${attachedButtons(markup) ? "\n\n" + esc(attachedButtons(markup)) : ""}`,
+        {
+          parse_mode: "HTML",
+        },
+      )
       .catch(() => {});
     notifyOtherManagers(ctx.api, ctx.from.id, who, name, text);
   });

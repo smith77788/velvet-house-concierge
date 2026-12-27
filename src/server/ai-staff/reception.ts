@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, sql } from "../db";
+import { createHash } from "node:crypto";
 import { formatAmount, priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
 import { FORBIDDEN } from "./content";
 import { aiStaffAsk } from "./providers";
@@ -61,6 +62,9 @@ export type ReceptionState = {
   pendingReply: string;
   /** The AI stays quiet until then (handoff). */
   pausedUntil: Date | null;
+  /** Exact database revision of a persisted state (absent on a fresh state). */
+  revision?: string;
+  updatedAt?: Date;
 };
 
 export const emptyBooking = (): Booking => ({
@@ -502,8 +506,13 @@ export function aiMayAnswer(
 ): boolean {
   if (state.pausedUntil && state.pausedUntil > now) return false;
   if (state.stage === "handoff" && !(state.pausedUntil && state.pausedUntil <= now)) return false;
-  // A manager wrote in the last 3 hours: it is their conversation now.
-  if (lastManagerAnswerAt && now.getTime() - lastManagerAnswerAt.getTime() < 3 * 3600_000)
+  // A newer human intervention invalidates the saved AI proposal. Expiry of
+  // the old three-hour timer may not revive a proposal the manager superseded.
+  if (
+    lastManagerAnswerAt &&
+    (now.getTime() - lastManagerAnswerAt.getTime() < 3 * 3600_000 ||
+      (state.updatedAt && lastManagerAnswerAt >= state.updatedAt))
+  )
     return false;
   return true;
 }
@@ -554,8 +563,9 @@ export async function loadState(clientId: string, now = new Date()): Promise<Rec
       pending_reply: string;
       paused_until: Date | string | null;
       updated_at: Date | string;
+      revision: string;
     }[]
-  >`SELECT * FROM ai_reception WHERE client_id = ${clientId}`;
+  >`SELECT *, updated_at::text AS revision FROM ai_reception WHERE client_id = ${clientId}`;
   if (!r) return fresh;
   const age = now.getTime() - new Date(r.updated_at).getTime();
   // Paid or long-quiet conversations: the next message is a new request.
@@ -567,19 +577,52 @@ export async function loadState(clientId: string, now = new Date()): Promise<Rec
     leadId: r.lead_id,
     pendingReply: r.pending_reply ?? "",
     pausedUntil: r.paused_until ? new Date(r.paused_until) : null,
+    updatedAt: new Date(r.updated_at),
+    revision: r.revision,
   };
 }
 
-export async function saveState(st: ReceptionState): Promise<void> {
+export async function saveState(st: ReceptionState): Promise<string> {
   await ensureReception();
   const s = sql();
-  await s`
+  const [receipt] = await s<{ revision: string }[]>`
     INSERT INTO ai_reception (client_id, stage, booking, lead_id, pending_reply, paused_until, updated_at)
     VALUES (${st.clientId}, ${st.stage}, ${s.json(st.booking as never)}::jsonb, ${st.leadId},
       ${st.pendingReply.slice(0, 1000)}, ${st.pausedUntil?.toISOString() ?? null}, now())
     ON CONFLICT (client_id) DO UPDATE SET stage = EXCLUDED.stage, booking = EXCLUDED.booking,
       lead_id = EXCLUDED.lead_id, pending_reply = EXCLUDED.pending_reply,
-      paused_until = EXCLUDED.paused_until, nudged_at = NULL, updated_at = now()`;
+      paused_until = EXCLUDED.paused_until, nudged_at = NULL, updated_at = now()
+    RETURNING updated_at::text AS revision`;
+  if (!receipt?.revision) throw new Error("Reception state unavailable");
+  return receipt.revision;
+}
+
+/** A manager's approval applies to exactly the draft seen on that card. */
+export function receptionDraftKey(clientId: string, revision: string, text: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([clientId, revision, text]))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** Consume once, only if the exact draft still exists and a human has not superseded it. */
+export async function claimReceptionDraft(st: ReceptionState, key: string): Promise<boolean> {
+  if (
+    !st.revision ||
+    !st.pendingReply ||
+    receptionDraftKey(st.clientId, st.revision, st.pendingReply) !== key
+  )
+    return false;
+  await ensureReception();
+  const rows = await sql()`
+    UPDATE ai_reception r SET pending_reply = '', updated_at = now()
+    WHERE client_id = ${st.clientId} AND updated_at = ${st.revision}::text::timestamptz
+      AND pending_reply = ${st.pendingReply}
+      AND NOT EXISTS (SELECT 1 FROM client_messages m WHERE m.client_id::text = r.client_id
+        AND m.direction = 'out' AND m.delivered AND m.author IS NOT NULL
+        AND m.author NOT IN ('бот','CRM','система') AND m.created_at >= r.updated_at)
+    RETURNING client_id`;
+  return rows.length === 1;
 }
 
 /** Move a conversation from one stage to another; false when it was elsewhere. */
@@ -639,7 +682,11 @@ export async function stalledConversations(limit = 20): Promise<Stalled[]> {
     { client_id: string; stage: Stage; booking: unknown; lead_id: string | null }[]
   >`
     SELECT client_id, stage, booking, lead_id FROM ai_reception
-    WHERE nudged_at IS NULL AND (
+    WHERE nudged_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM client_messages m WHERE m.client_id::text = ai_reception.client_id
+      AND m.direction = 'out' AND m.delivered AND m.author IS NOT NULL
+      AND m.author NOT IN ('бот','CRM','система') AND m.created_at >= ai_reception.updated_at)
+    AND (
       (stage = 'collect' AND updated_at < now() - interval '2 hours' AND updated_at > now() - interval '24 hours')
       OR (stage = 'await_payment' AND updated_at < now() - interval '6 hours' AND updated_at > now() - interval '48 hours')
       OR (stage = 'booked' AND updated_at < now() - interval '2 hours' AND updated_at > now() - interval '24 hours'))
@@ -657,7 +704,11 @@ export async function claimNudge(clientId: string): Promise<boolean> {
   await ensureReception();
   const rows = await sql()`
     UPDATE ai_reception SET nudged_at = now()
-    WHERE client_id = ${clientId} AND nudged_at IS NULL RETURNING client_id`;
+    WHERE client_id = ${clientId} AND nudged_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM client_messages m WHERE m.client_id::text = ai_reception.client_id
+        AND m.direction = 'out' AND m.delivered AND m.author IS NOT NULL
+        AND m.author NOT IN ('бот','CRM','система') AND m.created_at >= ai_reception.updated_at)
+    RETURNING client_id`;
   return rows.length > 0;
 }
 
