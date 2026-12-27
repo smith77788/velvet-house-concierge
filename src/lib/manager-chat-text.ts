@@ -1,5 +1,7 @@
 export const MANAGER_CHAT_TEXT = {
   ru: {
+    noticeTitle: "Менеджер написал вам",
+    noticeOpen: "Открыть",
     pinned: "Закреплённый чат",
     title: "Личный менеджер",
     intro: "Помощь по приложению, заявкам и доступу.",
@@ -24,6 +26,8 @@ export const MANAGER_CHAT_TEXT = {
     unavailable: "Чат временно недоступен. Попробуйте позже.",
   },
   en: {
+    noticeTitle: "Your manager sent you a message",
+    noticeOpen: "Open",
     pinned: "Pinned chat",
     title: "Personal manager",
     intro: "Help with the app, requests and access.",
@@ -48,6 +52,8 @@ export const MANAGER_CHAT_TEXT = {
     unavailable: "Chat is temporarily unavailable. Please try again later.",
   },
   ar: {
+    noticeTitle: "أرسل لك المدير رسالة",
+    noticeOpen: "فتح",
     pinned: "محادثة مثبتة",
     title: "مديرك الشخصي",
     intro: "المساعدة في التطبيق والطلبات والوصول.",

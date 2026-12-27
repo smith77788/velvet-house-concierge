@@ -40,6 +40,7 @@ const data: ManagerSummary = {
     direction: "out",
     text: "<b>Ответ менеджера</b>",
     media: null,
+    delivered: true,
     created_at: "2026-10-17T10:00:00Z",
   },
 };

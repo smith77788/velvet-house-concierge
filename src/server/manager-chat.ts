@@ -4,7 +4,10 @@ import { ensureCrmSchema, type ClientMessage } from "./crm";
 export type ManagerMessage = ClientMessage & { read: boolean };
 export type ManagerChatSummary = {
   unread: number;
-  lastMessage: Pick<ClientMessage, "id" | "direction" | "text" | "media" | "created_at"> | null;
+  lastMessage: Pick<
+    ClientMessage,
+    "id" | "direction" | "text" | "media" | "created_at" | "delivered"
+  > | null;
 };
 
 /** Reading the inbox never marks the conversation as read. */
@@ -15,7 +18,7 @@ export async function managerChatSummary(clientId: string): Promise<ManagerChatS
     s<{ unread: number }[]>`SELECT COUNT(*)::int AS unread FROM client_messages
       WHERE client_id = ${clientId} AND direction = 'out' AND client_read_at IS NULL`,
     s<NonNullable<ManagerChatSummary["lastMessage"]>[]>`
-      SELECT id::text, direction, left(text, 240) AS text, media, created_at
+      SELECT id::text, direction, left(text, 240) AS text, media, created_at, delivered
       FROM client_messages WHERE client_id = ${clientId} ORDER BY client_messages.id DESC LIMIT 1`,
   ]);
   return { unread: counts[0]?.unread ?? 0, lastMessage: latest[0] ?? null };

@@ -879,13 +879,38 @@ const writeAccessPending = new WeakMap<
 const writeAccessAskedOnEntry = new WeakMap<TelegramWebApp, number>();
 const writeAccessGranted = new WeakMap<TelegramWebApp, number>();
 
-/** A shared app entry asks once; pressing Submit may explicitly retry after refusal. */
+// A guest who said «no» is not asked again on entry for a few days; pressing
+// Submit still asks, because then a reply is what they want.
+const WRITE_DECLINED_KEY = "vh:write-access-declined";
+const WRITE_ASK_AGAIN_MS = 3 * 24 * 60 * 60 * 1000;
+
+function declinedRecently(userId: number): boolean {
+  try {
+    const [id, at] = (window.localStorage?.getItem(WRITE_DECLINED_KEY) ?? "").split(":");
+    return Number(id) === userId && Date.now() - Number(at) < WRITE_ASK_AGAIN_MS;
+  } catch {
+    return false;
+  }
+}
+
+function rememberEntryAnswer(userId: number, granted: boolean | null): void {
+  try {
+    if (granted === false)
+      window.localStorage?.setItem(WRITE_DECLINED_KEY, `${userId}:${Date.now()}`);
+    else if (granted) window.localStorage?.removeItem(WRITE_DECLINED_KEY);
+  } catch {
+    /* storage blocked: ask again next launch */
+  }
+}
+
+/** An app entry asks once; pressing Submit may explicitly retry after refusal. */
 export function requestReplyPermissionOnEntry(): void {
   const w = tg();
   const user = w?.initDataUnsafe?.user;
   if (!w || !getInitData() || !user || writeAccessAskedOnEntry.get(w) === user.id) return;
   writeAccessAskedOnEntry.set(w, user.id);
-  void ensureBotCanWrite();
+  if (declinedRecently(user.id)) return;
+  void ensureBotCanWrite().then((granted) => rememberEntryAnswer(user.id, granted));
 }
 
 export function ensureBotCanWrite(timeoutMs = 60_000): Promise<boolean | null> {

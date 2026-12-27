@@ -11,8 +11,12 @@ import { adminIds } from "./telegram-auth";
 // process works through slowly (see src/bot/broadcast-worker.ts), so a deploy
 // or restart mid-way resumes instead of losing or repeating messages.
 //
-// Who is never written to: people who never opened the bot (Telegram forbids
-// it), who blocked it, who pressed «Не присылать рассылки», the black list
+// People who only opened the Mini App (from a post or link) and never pressed
+// «Start» cannot get a Telegram message from the bot. They are still in the
+// audience: the worker tries Telegram first (they may have allowed messages
+// from inside the app) and otherwise puts the text into their in-app chat with
+// the manager, which they see with a badge the next time they open the app.
+// Who is never written to: who blocked the bot, who pressed «Не присылать рассылки», the black list
 // and the team itself. A blocked bot is detected on every send (see
 // src/bot/delivery-status.ts) and cleared when a message gets through again.
 
@@ -76,7 +80,7 @@ export const SEGMENTS = ["all", "news", "members", "no_access", "no_request", "s
 export type Segment = (typeof SEGMENTS)[number];
 
 export const SEGMENT_LABEL: Record<Segment, string> = {
-  all: "Все, кто открывал бота",
+  all: "Все, кто открывал бота или приложение",
   news: "Подписаны на новости",
   members: "С активным доступом в закрытый каталог",
   no_access: "Без доступа в закрытый каталог",
@@ -151,7 +155,6 @@ export async function audienceIds(a: Audience = { segment: "all" }): Promise<num
   const rows = await s<{ tg_user_id: string | number }[]>`
     SELECT c.tg_user_id FROM clients c
     WHERE c.tg_user_id IS NOT NULL
-      AND c.bot_started_at IS NOT NULL
       AND c.bot_blocked_at IS NULL
       AND c.broadcast_opt_out_at IS NULL
       AND c.status <> 'blocked'
@@ -234,6 +237,8 @@ export type BroadcastSummary = BroadcastRow & {
   blocked: number;
   failed: number;
   skipped: number;
+  /** No private chat with the bot: the message waits in their in-app chat. */
+  inApp: number;
   pending: number;
   /** Requests and paid access from recipients within 7 days after the send. */
   requests: number;
@@ -288,14 +293,14 @@ export async function listBroadcasts(limit = 20): Promise<BroadcastSummary[]> {
       b.segment, b.city, b.status, b.total, b.started_at, b.finished_at,
       COALESCE(r.sent, 0)::int AS sent, COALESCE(r.blocked, 0)::int AS blocked,
       COALESCE(r.failed, 0)::int AS failed, COALESCE(r.skipped, 0)::int AS skipped,
-      COALESCE(r.pending, 0)::int AS pending,
+      COALESCE(r.in_app, 0)::int AS "inApp", COALESCE(r.pending, 0)::int AS pending,
       (SELECT COUNT(DISTINCT l.id)::int FROM leads l
         JOIN broadcast_recipients br ON br.tg_user_id = l.tg_user_id
-        WHERE br.broadcast_id = b.id AND br.status = 'sent'
+        WHERE br.broadcast_id = b.id AND br.status IN ('sent', 'in_app')
           AND l.created_at > br.sent_at AND l.created_at < br.sent_at + interval '7 days') AS requests,
       (SELECT COUNT(DISTINCT p.id)::int FROM club_payments p
         JOIN broadcast_recipients br ON br.tg_user_id = p.tg_user_id
-        WHERE br.broadcast_id = b.id AND br.status = 'sent' AND p.status = 'paid'
+        WHERE br.broadcast_id = b.id AND br.status IN ('sent', 'in_app') AND p.status = 'paid'
           AND p.created_at > br.sent_at AND p.created_at < br.sent_at + interval '7 days') AS payments
     FROM broadcasts b
     LEFT JOIN LATERAL (
@@ -303,6 +308,7 @@ export async function listBroadcasts(limit = 20): Promise<BroadcastSummary[]> {
         COUNT(*) FILTER (WHERE status = 'blocked') AS blocked,
         COUNT(*) FILTER (WHERE status = 'failed') AS failed,
         COUNT(*) FILTER (WHERE status = 'skipped') AS skipped,
+        COUNT(*) FILTER (WHERE status = 'in_app') AS in_app,
         COUNT(*) FILTER (WHERE status = 'pending') AS pending
       FROM broadcast_recipients WHERE broadcast_id = b.id
     ) r ON true
@@ -337,7 +343,7 @@ export async function pendingRecipients(id: string, limit = 25): Promise<number[
   return rows.map((r) => Number(r.tg_user_id));
 }
 
-export type RecipientOutcome = "sent" | "blocked" | "failed" | "skipped";
+export type RecipientOutcome = "sent" | "in_app" | "blocked" | "failed" | "skipped";
 
 export async function markRecipient(
   id: string,
@@ -348,7 +354,7 @@ export async function markRecipient(
   await sql()`
     UPDATE broadcast_recipients
     SET status = ${status}, error = ${error?.slice(0, 300) ?? null},
-      sent_at = CASE WHEN ${status} = 'sent' THEN now() ELSE NULL END
+      sent_at = CASE WHEN ${status} IN ('sent', 'in_app') THEN now() ELSE NULL END
     WHERE broadcast_id = ${id} AND tg_user_id = ${tgUserId}`;
 }
 
@@ -365,7 +371,7 @@ export async function audienceCities(): Promise<{ city: string; n: number }[]> {
   await ensureBroadcastSchema();
   return await sql()<{ city: string; n: number }[]>`
     SELECT city, COUNT(*)::int AS n FROM clients
-    WHERE tg_user_id IS NOT NULL AND bot_started_at IS NOT NULL AND bot_blocked_at IS NULL
+    WHERE tg_user_id IS NOT NULL AND bot_blocked_at IS NULL
       AND broadcast_opt_out_at IS NULL AND city <> ''
     GROUP BY city ORDER BY n DESC LIMIT 30`;
 }

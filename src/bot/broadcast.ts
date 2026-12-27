@@ -2,7 +2,9 @@ import { GrammyError, InlineKeyboard, type Api, type Bot, type Context } from "g
 import { dbAvailable } from "@/server/db";
 import { isBannedId, isOwnerId } from "@/server/telegram-auth";
 import { broadcastAudience, optOutBroadcasts } from "@/server/broadcast";
+import { logBotMessage } from "@/server/dialogs";
 import { OPT_OUT } from "./broadcast-worker";
+import { isNoPrivateChatError } from "./delivery-status";
 import { keepMessage } from "./screen";
 import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
@@ -19,7 +21,8 @@ const WAIT_MS = 10 * 60_000;
 // Owners who ran /broadcast and whose next message becomes the content to send.
 const awaiting = new Map<number, number>();
 // The composed message waiting for confirmation: where to copy it from.
-const pending = new Map<number, { chatId: number; messageId: number }>();
+// `text` is the plain text or caption: what an app-only guest finds in the app.
+const pending = new Map<number, { chatId: number; messageId: number; text: string }>();
 // Only one broadcast runs at a time across the process.
 let running = false;
 
@@ -31,7 +34,9 @@ const START_TEXT =
   "<b>📢 Рассылка всем пользователям</b>\n\n" +
   "Пришлите сюда одно сообщение — текст, фото или видео с подписью — так, как оно должно " +
   "уйти людям. Я покажу превью и спрошу подтверждение перед отправкой.\n\n" +
-  "Уйдёт всем, кто открывал бота и не отписался от рассылок; под сообщением будет кнопка " +
+  "Уйдёт всем, кто открывал бота или приложение и не отписался от рассылок. Кто открыл только " +
+  "приложение и не нажимал «Старт», найдёт текст в приложении, в чате с менеджером. " +
+  "Под сообщением будет кнопка " +
   "«Не присылать рассылки». «Тихий режим» у получателя сохранится. " +
   "Отмена — кнопкой ниже.";
 
@@ -39,10 +44,11 @@ const START_TEXT =
 async function runBroadcast(
   api: Api,
   ownerChatId: number,
-  draft: { chatId: number; messageId: number },
+  draft: { chatId: number; messageId: number; text: string },
   audience: number[],
 ): Promise<void> {
   let ok = 0;
+  let inApp = 0;
   let blocked = 0;
   let failed = 0;
   let done = 0;
@@ -55,7 +61,7 @@ async function runBroadcast(
       .editMessageText(
         status.chat.id,
         status.message_id,
-        `📣 Отправка… ${done} / ${audience.length}\n✅ ${ok} · 🚫 ${blocked} · ⚠️ ${failed}`,
+        `📣 Отправка… ${done} / ${audience.length}\n✅ ${ok} · 📲 ${inApp} · 🚫 ${blocked} · ⚠️ ${failed}`,
       )
       .catch(() => {});
   };
@@ -67,6 +73,15 @@ async function runBroadcast(
         });
         ok++;
       } catch (e) {
+        if (draft.text && isNoPrivateChatError(e)) {
+          // Opened only the Mini App: the text waits in their in-app chat.
+          await logBotMessage(id, draft.text, false);
+          inApp++;
+          done++;
+          if (done % 25 === 0) await tick();
+          await sleep(SEND_GAP_MS);
+          continue;
+        }
         const blockedUser =
           e instanceof GrammyError &&
           (e.error_code === 403 || /blocked|deactivated|chat not found/i.test(e.description));
@@ -89,7 +104,9 @@ async function runBroadcast(
   await api
     .sendMessage(
       ownerChatId,
-      `✅ Рассылка завершена.\n\nДоставлено: <b>${ok}</b>\nЗаблокировали бота: ${blocked}\n` +
+      `✅ Рассылка завершена.\n\nДоставлено: <b>${ok}</b>\n` +
+        (inApp ? `В приложение (не нажимали «Старт»): <b>${inApp}</b>\n` : "") +
+        `Заблокировали бота: ${blocked}\n` +
         `Ошибок: ${failed}\nВсего получателей: ${audience.length}`,
       { parse_mode: "HTML", ...keepMessage() },
     )
@@ -155,7 +172,11 @@ export function registerBroadcast(bot: Bot): void {
       return next();
     }
     awaiting.delete(uid);
-    pending.set(uid, { chatId: ctx.chat.id, messageId: ctx.message.message_id });
+    pending.set(uid, {
+      chatId: ctx.chat.id,
+      messageId: ctx.message.message_id,
+      text: ctx.message.text ?? ctx.message.caption ?? "",
+    });
     const n = (await broadcastAudience().catch(() => [])).filter((id) => !isBannedId(id)).length;
     if (!n)
       return void (await ctx.reply(

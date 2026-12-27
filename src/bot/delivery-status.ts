@@ -22,6 +22,15 @@ export function isUnreachableError(e: unknown): boolean {
   );
 }
 
+/**
+ * Telegram does not let the bot open a private chat: the person came into the
+ * Mini App from a post or link and never pressed «Start». Not a block: the
+ * message can still wait for them inside the app.
+ */
+export function isNoPrivateChatError(e: unknown): boolean {
+  return isUnreachableError(e) && !isBotBlockedError(e);
+}
+
 const DELIVERY_METHODS = new Set([
   "sendMessage",
   "sendPhoto",

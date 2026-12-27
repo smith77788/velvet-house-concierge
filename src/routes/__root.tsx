@@ -29,6 +29,7 @@ import { LOCALE_STORAGE_KEY, useActiveLocale, useTranslate } from "@/lib/i18n";
 import { localeRedirectScript } from "@/lib/locale-redirect";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
+import { ManagerMessageNotice } from "@/components/site/ManagerMessageNotice";
 import { initTelegram, onTelegramFocus, requestReplyPermissionOnEntry, tg } from "@/lib/telegram";
 import { trackTextEntry } from "@/lib/text-entry";
 import { useAppBack } from "@/lib/use-app-back";
@@ -547,6 +548,12 @@ function RootComponent() {
         void destination?.then(requestReplyPermissionOnEntry).catch(() => {});
       }
     }
+    // Any other way in (a post's «Открыть приложение», the menu button, a
+    // link): a guest who never pressed «Start» cannot get a single message
+    // from the bot. After a few seconds of browsing, Telegram's own one-tap
+    // prompt lets the manager write to them. Asked once per launch.
+    const askLater = setTimeout(requestReplyPermissionOnEntry, 6_000);
+    return () => clearTimeout(askLater);
   }, [navigate]);
   // Back from Telegram's minimised state: refresh what went stale meanwhile.
   useEffect(() => onTelegramFocus((focused) => focusManager.setFocused(focused)), []);
@@ -578,6 +585,7 @@ function RootComponent() {
             <AccessClosed />
             <PrivacyShield />
             <CommandPalette />
+            <ManagerMessageNotice />
             <Suspense fallback={null}>
               <Toaster position="top-center" />
             </Suspense>

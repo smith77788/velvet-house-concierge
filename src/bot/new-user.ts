@@ -117,6 +117,11 @@ export async function newUserContext(
 const DAY_MS = 24 * 3600_000;
 const BLOCKED_NOTE = "🚫 Клиент заблокировал бота";
 
+/** Telegram callback alerts allow up to 200 characters. */
+export const IN_APP_ALERT =
+  "Telegram не пускает бота в личку (обычно клиент вошёл по кнопке из поста без «Старт»). " +
+  "Сообщение сохранено у него в приложении: «Чаты» → менеджер.";
+
 type Options = { canAct: (id?: number) => boolean; webAppUrl: string };
 
 export function registerNewUserActions(bot: Bot, opts: Options): void {
@@ -139,13 +144,18 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
     return ((msg && "text" in msg ? msg.text : "") || "").includes(mark);
   };
 
-  /** Sends a guest a message with a catalogue button; answers the tap on failure. */
+  /**
+   * Sends a guest a message with a catalogue button; answers the tap on failure.
+   * "app" when the guest has no private chat with the bot (came into the Mini
+   * App from a post and never pressed «Start»): the text is then saved to their
+   * in-app chat with the manager (sendToGuest logs it), where they see it.
+   */
   const sendWithCatalogue = async (
     ctx: Context,
     tgId: number,
     text: string,
     lang: keyof typeof NEW_USER_HELLO,
-  ): Promise<boolean> => {
+  ): Promise<"sent" | "app" | false> => {
     const open = opts.webAppUrl
       ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
       : undefined;
@@ -162,13 +172,17 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
         if (!open || !keyboardRejected) throw e;
         return sendToGuest(ctx.api, tgId, text);
       });
-      return true;
+      return "sent";
     } catch (e) {
       const kind = deliveryFailureOf(e);
+      if (kind === "chat_not_found") {
+        console.warn("[new-user] no private chat, saved in app");
+        return "app";
+      }
       const text = {
         blocked: "Подтверждена блокировка этого бота. Сообщение не отправлено.",
         deactivated: "Аккаунт клиента деактивирован. Сообщение не отправлено.",
-        chat_not_found: "Telegram не дал доступ к чату. Причина недоступности не подтверждена.",
+        chat_not_found: "",
         temporary: "Доставка не подтверждена. Проверьте историю перед повторной отправкой.",
         other: "Telegram отклонил отправку. Блокировка не подтверждена.",
       }[kind];
@@ -297,7 +311,12 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
     const [row] = await sql()<{ start_param: string | null }[]>`
       SELECT start_param FROM clients WHERE id = ${clientId}`.catch(() => []);
     const text = newUserHello(lang, await sharedProfileName(row?.start_param));
-    if (!(await sendWithCatalogue(ctx, tgId, text, lang))) return;
+    const sent = await sendWithCatalogue(ctx, tgId, text, lang);
+    if (!sent) return;
+    if (sent === "app") {
+      await ctx.answerCallbackQuery({ text: IN_APP_ALERT, show_alert: true });
+      return note(ctx, `👋 Приветствие ждёт в приложении · ${whoOf(ctx.from)}`);
+    }
     await ctx.answerCallbackQuery({ text: "Приветствие отправлено." });
     await note(ctx, `👋 Приветствие отправлено · ${whoOf(ctx.from)}`);
   });
@@ -316,7 +335,12 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
       WHERE client_id = ${clientId} AND kind = 'profile_view'
       ORDER BY created_at DESC LIMIT 20`.catch(() => [] as { summary: string }[]);
     const text = warmHelp(lang, viewedProfiles(views.map((v) => v.summary))[0]);
-    if (!(await sendWithCatalogue(ctx, tgId, text, lang))) return;
+    const sent = await sendWithCatalogue(ctx, tgId, text, lang);
+    if (!sent) return;
+    if (sent === "app") {
+      await ctx.answerCallbackQuery({ text: IN_APP_ALERT, show_alert: true });
+      return note(ctx, `🤝 Помощь предложена в приложении · ${whoOf(ctx.from)}`);
+    }
     await ctx.answerCallbackQuery({ text: "Сообщение отправлено." });
     await note(ctx, `🤝 Помощь предложена · ${whoOf(ctx.from)}`);
   });
