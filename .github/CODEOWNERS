@@ -1,0 +1,12 @@
+# Files that decide what passes, and the riskiest paths.
+/.github/                     @smith77788
+/.claude/                     @smith77788
+/scripts/check.sh             @smith77788
+/scripts/verify-release-config.mjs  @smith77788
+/CLAUDE.md                    @smith77788
+/REVIEW.md                    @smith77788
+/Dockerfile                   @smith77788
+/railway.json                 @smith77788
+/package.json                 @smith77788
+/src/server/data-crypto.ts    @smith77788
+/src/test-utils/              @smith77788

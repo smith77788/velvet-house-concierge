@@ -60,6 +60,11 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://postgres:pg@localhost:5432/vhc_test
         run: bun run test -- --project=db
+      # The same command the agents' Stop hook runs, so scripts/check.sh can't drift from CI.
+      - name: scripts/check.sh
+        env:
+          TEST_DATABASE_URL: postgres://postgres:pg@localhost:5432/vhc_test
+        run: bash scripts/check.sh
       - name: Build
         run: bun run build
         env:
