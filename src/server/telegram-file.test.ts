@@ -21,6 +21,33 @@ describe("downloadTelegramFile", () => {
     expect(await downloadTelegramFile("https://example.test/file")).toBeNull();
   });
 
+  it("logs only a fixed diagnostic on request failure", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
+      new Error("synthetic-private-request-diagnostic"),
+    );
+    const result = await downloadTelegramFileDetailed(
+      "https://api.telegram.org/file/bot123/photo.jpg",
+    );
+    expect(result).toEqual({ ok: false, reason: "network" });
+    expect(log.mock.calls).toEqual([["[telegram-file] request failed"]]);
+  });
+
+  it("logs only a fixed diagnostic on stream read failure", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("synthetic-private-read-diagnostic"));
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(stream));
+    const result = await downloadTelegramFileDetailed(
+      "https://api.telegram.org/file/bot123/photo.jpg",
+    );
+    expect(result).toEqual({ ok: false, reason: "read-failed" });
+    expect(log.mock.calls).toEqual([["[telegram-file] response read failed"]]);
+  });
+
   it("rejects a response over the cap even when it is streamed", async () => {
     const oversized = new Uint8Array(MAX_TELEGRAM_FILE_BYTES + 1);
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
