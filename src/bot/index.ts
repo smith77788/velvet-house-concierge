@@ -570,7 +570,7 @@ async function buildStatusText(): Promise<string> {
     await backupStatusLine(),
     await enhanceStatusLine(),
     st.lastError
-      ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
+      ? `Последняя ошибка (${st.lastError.at || "время неизвестно"}):\n<code>${esc(st.lastError.message)}</code>`
       : "Ошибок не зафиксировано.",
     "",
     "Что ещё нужно для запуска: /launch",

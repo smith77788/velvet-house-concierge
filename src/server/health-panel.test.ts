@@ -321,3 +321,59 @@ describe("health panel contract", () => {
     expect(summarizeHealthChecks(checks)).toEqual(buildHealthPanelSnapshot(input()).summary);
   });
 });
+
+describe("bot error time evidence", () => {
+  const bot = (at: string, polling = true) =>
+    buildHealthPanelSnapshot(
+      input({
+        bot: {
+          ...input().bot,
+          polling,
+          lastError: { message: "synthetic private marker", at },
+        },
+      }),
+    ).checks.find((check) => check.key === "bot")!;
+
+  it.each([
+    "",
+    "private://synthetic.invalid/secret",
+    "2026-02-30T00:00:00.000Z",
+    "2026-10-15T12:01:00.000Z",
+  ])("treats invalid or future error time as unknown (%s)", (at) => {
+    const result = bot(at);
+    expect(result).toMatchObject({
+      severity: "warning",
+      ok: false,
+      observedAt: null,
+      ageMs: null,
+      evidence: { hasError: true, lastErrorAgeMs: null },
+    });
+    expect(result.summary).toMatch(/время.*неизвестно/i);
+    expect(JSON.stringify(result)).not.toMatch(/synthetic|NaN|только что/);
+  });
+
+  it("keeps unavailable polling critical even when the error time is unknown", () => {
+    expect(bot("", false)).toMatchObject({
+      severity: "critical",
+      ok: false,
+      observedAt: null,
+      ageMs: null,
+      evidence: { lastErrorAgeMs: null },
+    });
+  });
+
+  it("preserves trustworthy recent and old ages", () => {
+    expect(bot("2026-10-15T11:50:00.000Z")).toMatchObject({
+      severity: "warning",
+      observedAt: "2026-10-15T11:50:00.000Z",
+      ageMs: 600000,
+      evidence: { lastErrorAgeMs: 600000 },
+    });
+    expect(bot("2026-10-12T12:00:00.000Z")).toMatchObject({
+      severity: "ok",
+      observedAt: "2026-10-12T12:00:00.000Z",
+      ageMs: 259200000,
+      evidence: { lastErrorAgeMs: 259200000 },
+    });
+  });
+});
