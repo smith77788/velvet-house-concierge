@@ -307,6 +307,11 @@ export function photoBackupProblem(photos: BackupDelivery["photos"]): string | n
   return notes.length ? notes.join("; ") : null;
 }
 
+/** The scheduled pass and manual backup must not upload concurrently. */
+export function withBackupDeliveryLock<T>(job: () => Promise<T>) {
+  return withDistributedJobLock("job:backup", job);
+}
+
 /** Make a backup now and send it to the admins (the daily run). */
 export async function runBackup(): Promise<void> {
   const { sent, failed, photos } = await makeAndSendBackup();
@@ -345,7 +350,7 @@ async function tick(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    await withDistributedJobLock("job:backup", async () => {
+    await withBackupDeliveryLock(async () => {
       if (!backupPassword()) {
         // Env changes restart the app, so one reminder per start is enough.
         clearInterval(timer);

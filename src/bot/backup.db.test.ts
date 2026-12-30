@@ -47,7 +47,8 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
   });
 
   afterAll(async () => {
-    await sql().end();
+    const { closeDb } = await import("@/server/db");
+    await closeDb();
     vi.unstubAllGlobals();
   });
 
@@ -100,5 +101,48 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
     expect(lastText()).toContain("chat not found");
     const [row] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM backup_log`;
     expect(row.n).toBe(1);
+  });
+  it("does not start a manual archive while the scheduled backup holds the lock", async () => {
+    const { withDistributedJobLock } = await import("@/server/distributed-job-lock");
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const scheduled = withDistributedJobLock("job:backup", async () => {
+      enter();
+      await gate;
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    reject = "";
+    const before = uploads.length;
+    try {
+      await Promise.race([
+        entered,
+        scheduled.then(() => {
+          throw new Error("fixture did not hold the lock");
+        }),
+      ]);
+      const [row] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM backup_log`;
+      await press(OWNER);
+      expect(uploads).toHaveLength(before);
+      expect(lastText()).toContain("другая резервная копия уже выполняется");
+      const [after] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM backup_log`;
+      expect(after.n).toBe(row.n);
+    } finally {
+      release();
+      await scheduled;
+      vi.useRealTimers();
+    }
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    try {
+      await press(OWNER);
+      expect(uploads).toHaveLength(before + 1);
+      expect(lastText()).toContain("Копия отправлена");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
