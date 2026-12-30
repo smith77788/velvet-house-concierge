@@ -1,8 +1,8 @@
-import { getBotStatus, type BotStatus } from "@/bot/status";
+import { botErrorTimestamp, getBotStatus, type BotStatus } from "@/bot/status";
 import { getRelayMetrics, type RelayMetrics } from "@/bot/relay";
 import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
-import { getJobHealth, type JobHealth } from "./job-health";
+import { getJobHealth, safeJobErrorSummary, type JobHealth } from "./job-health";
 import { leaderState } from "./cluster-ipc";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
@@ -17,8 +17,8 @@ export type HealthCheck = {
   stale: boolean;
   timedOut: boolean;
   timeoutMs: number;
-  observedAt: string;
-  ageMs: number;
+  observedAt: string | null;
+  ageMs: number | null;
   summary: string;
   remediation: string;
   evidence: Readonly<Record<string, boolean | number | string | null>>;
@@ -155,12 +155,12 @@ function check(input: {
   stale?: boolean;
   timedOut?: boolean;
   timeoutMs: number;
-  observedAt?: string;
+  observedAt?: string | null;
   summary: string;
   remediation: string;
   evidence: Readonly<Record<string, boolean | number | string | null>>;
 }): HealthCheck {
-  const observedAt = input.observedAt ?? input.now.toISOString();
+  const observedAt = input.observedAt === undefined ? input.now.toISOString() : input.observedAt;
   return {
     key: input.key,
     label: input.label,
@@ -170,7 +170,7 @@ function check(input: {
     timedOut: input.timedOut ?? false,
     timeoutMs: input.timeoutMs,
     observedAt,
-    ageMs: ageMs(input.now, observedAt),
+    ageMs: observedAt === null ? null : ageMs(input.now, observedAt),
     summary: input.summary,
     remediation: input.remediation,
     evidence: input.evidence,
@@ -211,17 +211,21 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const live = configured && bot.started && bot.polling;
   // lastError is never cleared: one failed send (a guest who blocked the bot,
   // a deleted message) would otherwise keep the card yellow for days.
-  const errorAge = bot.lastError ? ageMs(now, bot.lastError.at) : null;
+  const errorAt = botErrorTimestamp(bot.lastError?.at);
+  const errorAge =
+    errorAt !== null && Date.parse(errorAt) <= now.getTime() ? ageMs(now, errorAt) : null;
+  const unknownErrorAge = bot.lastError !== null && errorAge === null;
   const hasRecentError = errorAge != null && errorAge <= BOT_ERROR_WINDOW_MS;
+  const hasUnresolvedError = hasRecentError || unknownErrorAge;
   const errorAgo = errorAge == null ? null : formatAgo(errorAge);
   return check({
     key: "bot",
     label: "Бот",
     now,
-    ok: live && !hasRecentError,
+    ok: live && !hasUnresolvedError,
     severity:
-      !configured || !bot.started || !bot.polling ? "critical" : hasRecentError ? "warning" : "ok",
-    observedAt: bot.lastError?.at ?? bot.pollingSince ?? undefined,
+      !configured || !bot.started || !bot.polling ? "critical" : hasUnresolvedError ? "warning" : "ok",
+    observedAt: bot.lastError ? (unknownErrorAge ? null : errorAt) : bot.pollingSince ?? undefined,
     timeoutMs: TIMEOUTS.bot,
     summary: !configured
       ? "BOT_TOKEN не настроен."
@@ -229,18 +233,20 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
         ? "Бот не запустился."
         : !bot.polling
           ? "Бот не получает сообщения (long polling не активен)."
-          : hasRecentError
-            ? `Бот получает сообщения, но ${errorAgo} была ошибка.`
-            : errorAgo
-              ? `Бот получает сообщения. Последняя ошибка была ${errorAgo}, новых нет.`
-              : "Бот получает сообщения.",
+          : unknownErrorAge
+            ? "Бот получает сообщения, но время последней ошибки неизвестно."
+            : hasRecentError
+              ? `Бот получает сообщения, но ${errorAgo} была ошибка.`
+              : errorAgo
+                ? `Бот получает сообщения. Последняя ошибка была ${errorAgo}, новых нет.`
+                : "Бот получает сообщения.",
     remediation:
       "Проверьте токен бота, что запущена ровно одна реплика, и последние логи Railway. Текст ошибки никому не пересылайте.",
     evidence: {
       enabled: configured,
       started: bot.started,
       polling: bot.polling,
-      hasError: hasRecentError,
+      hasError: hasUnresolvedError,
       lastErrorAgeMs: errorAge,
     },
   });
@@ -483,7 +489,7 @@ function jobsCheck(input: HealthPanelInput, now: Date): HealthCheck {
       : failing.length
         ? `Сбои: ${failing
             .map((job) => `${job.label} (${job.failuresInRow} подряд)`)
-            .join(", ")}. Последняя ошибка: ${worst?.lastError ?? "—"}`
+            .join(", ")}. Последняя ошибка: ${safeJobErrorSummary(worst?.lastError) ?? "—"}`
         : `Работают без сбоев: ${input.jobs.map((job) => job.label).join(", ")}.`,
     remediation:
       "Откройте логи Railway по названию задачи: чаще всего это база, токен бота или переменная окружения. Задача повторится сама на следующем запуске.",

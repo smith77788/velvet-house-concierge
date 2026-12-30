@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getJobHealth, noteJob, resetJobHealthForTest } from "./job-health";
 import {
   buildHealthPanelSnapshot,
   releaseMetadataFromEnv,
@@ -127,19 +128,51 @@ describe("health panel contract", () => {
               lastRunAt: "2026-10-15T11:50:00.000Z",
               lastOkAt: null,
               lastErrorAt: "2026-10-15T11:50:00.000Z",
-              lastError: "connection refused",
+              lastError: "Проблема соединения",
               failuresInRow,
             },
           ],
         }),
       ).checks.find((check) => check.key === "jobs");
     expect(failing(1)).toMatchObject({ severity: "warning", ok: false });
-    expect(failing(1)?.summary).toMatch(/Резервные копии \(1 подряд\).*connection refused/);
+    expect(failing(1)?.summary).toMatch(/Резервные копии \(1 подряд\).*Проблема соединения/);
     expect(failing(3)).toMatchObject({ severity: "critical" });
     const idle = buildHealthPanelSnapshot(input({ jobs: [] })).checks.find(
       (check) => check.key === "jobs",
     );
     expect(idle).toMatchObject({ severity: "info" });
+  });
+
+  it("keeps private background error text out of the actual noteJob-to-snapshot path", () => {
+    resetJobHealthForTest();
+    try {
+      noteJob("backup", Object.assign(new Error("PRIVATE_NAME synthetic@example.invalid key=PRIVATE_KEY"), {
+        code: "ECONNREFUSED",
+      }), NOW);
+      const snapshot = buildHealthPanelSnapshot(input({ jobs: getJobHealth() }));
+      const jobs = snapshot.checks.find((check) => check.key === "jobs");
+      expect(jobs).toMatchObject({ severity: "warning", ok: false });
+      expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_|synthetic@example\.invalid/);
+      expect(JSON.stringify(getJobHealth())).not.toMatch(/PRIVATE_|synthetic@example\.invalid/);
+      expect(jobs?.summary).toContain("Проблема соединения");
+      noteJob("backup", undefined, NOW);
+      expect(buildHealthPanelSnapshot(input({ jobs: getJobHealth() })).checks.find(
+        (check) => check.key === "jobs",
+      )).toMatchObject({ severity: "ok" });
+    } finally {
+      resetJobHealthForTest();
+    }
+  });
+
+  it("projects a legacy leader's error text to a safe category at the snapshot boundary", () => {
+    const legacy = input().jobs[0];
+    const snapshot = buildHealthPanelSnapshot(input({
+      jobs: [{ ...legacy, failuresInRow: 3, lastError: "PRIVATE_LEGACY synthetic@example.invalid" }],
+    }));
+    const jobs = snapshot.checks.find((check) => check.key === "jobs");
+    expect(jobs).toMatchObject({ severity: "critical", ok: false });
+    expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_LEGACY|synthetic@example\.invalid/);
+    expect(jobs?.summary).toContain("Причина не классифицирована");
   });
 
   it("marks stale notifications and analytics with operator actions", () => {
@@ -286,5 +319,61 @@ describe("health panel contract", () => {
   it("uses worst severity and deterministic remediation in summaries", () => {
     const checks = buildHealthPanelSnapshot(input()).checks;
     expect(summarizeHealthChecks(checks)).toEqual(buildHealthPanelSnapshot(input()).summary);
+  });
+});
+
+describe("bot error time evidence", () => {
+  const bot = (at: string, polling = true) =>
+    buildHealthPanelSnapshot(
+      input({
+        bot: {
+          ...input().bot,
+          polling,
+          lastError: { message: "synthetic private marker", at },
+        },
+      }),
+    ).checks.find((check) => check.key === "bot")!;
+
+  it.each([
+    "",
+    "private://synthetic.invalid/secret",
+    "2026-02-30T00:00:00.000Z",
+    "2026-10-15T12:01:00.000Z",
+  ])("treats invalid or future error time as unknown (%s)", (at) => {
+    const result = bot(at);
+    expect(result).toMatchObject({
+      severity: "warning",
+      ok: false,
+      observedAt: null,
+      ageMs: null,
+      evidence: { hasError: true, lastErrorAgeMs: null },
+    });
+    expect(result.summary).toMatch(/время.*неизвестно/i);
+    expect(JSON.stringify(result)).not.toMatch(/synthetic|NaN|только что/);
+  });
+
+  it("keeps unavailable polling critical even when the error time is unknown", () => {
+    expect(bot("", false)).toMatchObject({
+      severity: "critical",
+      ok: false,
+      observedAt: null,
+      ageMs: null,
+      evidence: { lastErrorAgeMs: null },
+    });
+  });
+
+  it("preserves trustworthy recent and old ages", () => {
+    expect(bot("2026-10-15T11:50:00.000Z")).toMatchObject({
+      severity: "warning",
+      observedAt: "2026-10-15T11:50:00.000Z",
+      ageMs: 600000,
+      evidence: { lastErrorAgeMs: 600000 },
+    });
+    expect(bot("2026-10-12T12:00:00.000Z")).toMatchObject({
+      severity: "ok",
+      observedAt: "2026-10-12T12:00:00.000Z",
+      ageMs: 259200000,
+      evidence: { lastErrorAgeMs: 259200000 },
+    });
   });
 });

@@ -30,7 +30,8 @@ function SeverityIcon({ severity }: { severity: HealthCheck["severity"] }) {
   return <CircleHelp className="h-4 w-4 text-brand-2" aria-hidden="true" />;
 }
 
-function ageLabel(ageMs: number): string {
+function ageLabel(ageMs: number | null): string {
+  if (ageMs === null) return "время неизвестно";
   if (ageMs < 1_000) return "только что";
   if (ageMs < 60_000) return `${Math.round(ageMs / 1_000)} с назад`;
   if (ageMs < 3_600_000) return `${Math.round(ageMs / 60_000)} мин назад`;
