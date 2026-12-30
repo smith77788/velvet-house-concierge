@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getJobHealth, noteJob, resetJobHealthForTest } from "./job-health";
 import {
   buildHealthPanelSnapshot,
   releaseMetadataFromEnv,
@@ -127,19 +128,51 @@ describe("health panel contract", () => {
               lastRunAt: "2026-10-15T11:50:00.000Z",
               lastOkAt: null,
               lastErrorAt: "2026-10-15T11:50:00.000Z",
-              lastError: "connection refused",
+              lastError: "Проблема соединения",
               failuresInRow,
             },
           ],
         }),
       ).checks.find((check) => check.key === "jobs");
     expect(failing(1)).toMatchObject({ severity: "warning", ok: false });
-    expect(failing(1)?.summary).toMatch(/Резервные копии \(1 подряд\).*connection refused/);
+    expect(failing(1)?.summary).toMatch(/Резервные копии \(1 подряд\).*Проблема соединения/);
     expect(failing(3)).toMatchObject({ severity: "critical" });
     const idle = buildHealthPanelSnapshot(input({ jobs: [] })).checks.find(
       (check) => check.key === "jobs",
     );
     expect(idle).toMatchObject({ severity: "info" });
+  });
+
+  it("keeps private background error text out of the actual noteJob-to-snapshot path", () => {
+    resetJobHealthForTest();
+    try {
+      noteJob("backup", Object.assign(new Error("PRIVATE_NAME synthetic@example.invalid key=PRIVATE_KEY"), {
+        code: "ECONNREFUSED",
+      }), NOW);
+      const snapshot = buildHealthPanelSnapshot(input({ jobs: getJobHealth() }));
+      const jobs = snapshot.checks.find((check) => check.key === "jobs");
+      expect(jobs).toMatchObject({ severity: "warning", ok: false });
+      expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_|synthetic@example\.invalid/);
+      expect(JSON.stringify(getJobHealth())).not.toMatch(/PRIVATE_|synthetic@example\.invalid/);
+      expect(jobs?.summary).toContain("Проблема соединения");
+      noteJob("backup", undefined, NOW);
+      expect(buildHealthPanelSnapshot(input({ jobs: getJobHealth() })).checks.find(
+        (check) => check.key === "jobs",
+      )).toMatchObject({ severity: "ok" });
+    } finally {
+      resetJobHealthForTest();
+    }
+  });
+
+  it("projects a legacy leader's error text to a safe category at the snapshot boundary", () => {
+    const legacy = input().jobs[0];
+    const snapshot = buildHealthPanelSnapshot(input({
+      jobs: [{ ...legacy, failuresInRow: 3, lastError: "PRIVATE_LEGACY synthetic@example.invalid" }],
+    }));
+    const jobs = snapshot.checks.find((check) => check.key === "jobs");
+    expect(jobs).toMatchObject({ severity: "critical", ok: false });
+    expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_LEGACY|synthetic@example\.invalid/);
+    expect(jobs?.summary).toContain("Причина не классифицирована");
   });
 
   it("marks stale notifications and analytics with operator actions", () => {

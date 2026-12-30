@@ -2,7 +2,7 @@ import { getBotStatus, type BotStatus } from "@/bot/status";
 import { getRelayMetrics, type RelayMetrics } from "@/bot/relay";
 import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
-import { getJobHealth, type JobHealth } from "./job-health";
+import { getJobHealth, safeJobErrorSummary, type JobHealth } from "./job-health";
 import { leaderState } from "./cluster-ipc";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
@@ -483,7 +483,7 @@ function jobsCheck(input: HealthPanelInput, now: Date): HealthCheck {
       : failing.length
         ? `Сбои: ${failing
             .map((job) => `${job.label} (${job.failuresInRow} подряд)`)
-            .join(", ")}. Последняя ошибка: ${worst?.lastError ?? "—"}`
+            .join(", ")}. Последняя ошибка: ${safeJobErrorSummary(worst?.lastError) ?? "—"}`
         : `Работают без сбоев: ${input.jobs.map((job) => job.label).join(", ")}.`,
     remediation:
       "Откройте логи Railway по названию задачи: чаще всего это база, токен бота или переменная окружения. Задача повторится сама на следующем запуске.",
