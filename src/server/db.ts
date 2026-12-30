@@ -124,7 +124,7 @@ export function dbAvailable(): boolean {
   return !!DATABASE_URL;
 }
 
-/** Lightweight readiness probe. Error details stay in server logs, never in the response. */
+/** Lightweight readiness probe. Database error details are never logged or returned. */
 export async function probeDatabase(
   timeoutMs = 2_000,
 ): Promise<{ ok: boolean; latencyMs: number }> {
@@ -139,11 +139,8 @@ export async function probeDatabase(
       }),
     ]);
     return { ok: true, latencyMs: Date.now() - started };
-  } catch (error) {
-    console.error(
-      "[readyz] database probe failed:",
-      error instanceof Error ? error.message : error,
-    );
+  } catch {
+    console.error("[readyz] database probe failed");
     return { ok: false, latencyMs: Date.now() - started };
   } finally {
     if (timer) clearTimeout(timer);
