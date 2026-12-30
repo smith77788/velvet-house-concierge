@@ -26,7 +26,7 @@ export type ReceiptLead = {
 export type ReceiptTiming = {
   /** Outside the agency's working hours right now. */
   offHours: boolean;
-  /** Hour the working day starts ("10" of "10-23"), when known. */
+  /** Local opening time ("10" or "10:30"), when known. */
   opensAt?: string | null;
   /** Usual first-answer time in minutes (the managers' answer-speed target). */
   slaMinutes?: number;
@@ -42,7 +42,7 @@ const T = {
     soon: (m: number) => `Обычно отвечаем в течение ${m} минут.`,
     night: (h: string | null, msk: boolean) =>
       h
-        ? `Сейчас нерабочее время — ответим с ${h}:00${msk ? " по Москве" : ""}.`
+        ? `Сейчас нерабочее время — ответим с ${h}${msk ? " по Москве" : ""}.`
         : "Сейчас нерабочее время — ответим в начале рабочего дня.",
     ask: "Пока ждёте, можно задать вопрос: просто напишите его сюда.",
     my: "✦ Мои заявки",
@@ -55,7 +55,7 @@ const T = {
     soon: (m: number) => `We usually reply within ${m} minutes.`,
     night: (h: string | null, msk: boolean) =>
       h
-        ? `We are off duty right now — we'll reply from ${h}:00${msk ? " Moscow time" : ""}.`
+        ? `We are off duty right now — we'll reply from ${h}${msk ? " Moscow time" : ""}.`
         : "We are off duty right now — we'll reply at the start of the working day.",
     ask: "Meanwhile, you can ask anything: just write it here.",
     my: "✦ My requests",
@@ -68,7 +68,7 @@ const T = {
     soon: (m: number) => `نرد عادةً خلال ${m} دقيقة.`,
     night: (h: string | null, msk: boolean) =>
       h
-        ? `نحن خارج ساعات العمل الآن — سنرد ابتداءً من الساعة ${h}:00${msk ? " بتوقيت موسكو" : ""}.`
+        ? `نحن خارج ساعات العمل الآن — سنرد ابتداءً من الساعة ${h}${msk ? " بتوقيت موسكو" : ""}.`
         : "نحن خارج ساعات العمل الآن — سنرد في بداية يوم العمل.",
     ask: "في الأثناء، يمكنك طرح أي سؤال: اكتبه هنا فقط.",
     my: "✦ طلباتي",
@@ -83,7 +83,11 @@ const T = {
  */
 export function answerTimingLine(lang: Lang, timing: ReceiptTiming): string | null {
   const t = T[lang];
-  if (timing.offHours) return t.night(timing.opensAt ?? null, timing.moscow ?? false);
+  if (timing.offHours) {
+    const opening = /^([01]?\d|2[0-3])(?::([0-5]\d))?$/.exec(timing.opensAt ?? "");
+    const clock = opening ? `${opening[1].padStart(2, "0")}:${opening[2] ?? "00"}` : null;
+    return t.night(clock, timing.moscow ?? false);
+  }
   const m = timing.slaMinutes;
   return m && m > 0 && m <= 60 ? t.soon(m) : null;
 }
@@ -137,7 +141,7 @@ export function requestReceipt(
 /** Timing from the CRM settings («Часы работы», answer-speed target). */
 export async function receiptTiming(now = new Date()): Promise<ReceiptTiming> {
   const s = await loadCrmSettings();
-  const opens = /^(\d{1,2})/.exec(s.hours.trim())?.[1] ?? null;
+  const opens = /^(\d{1,2}(?::\d{2})?)\s*[-–]/.exec(s.hours.trim())?.[1] ?? null;
   return {
     offHours: isOffHours(s.hours, s.tzOffset, now),
     opensAt: opens,
