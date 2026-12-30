@@ -141,8 +141,8 @@ function healthzResponse(): Response {
   if (!getBotStatus().started) {
     try {
       startBot();
-    } catch (e) {
-      console.error("[bot] startBot() threw from /healthz:", e);
+    } catch {
+      console.error("[bot] startBot() threw from /healthz");
     }
   }
   return new Response(JSON.stringify({ ok: true, web: true, bot: getBotStatus() }), {
